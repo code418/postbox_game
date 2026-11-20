@@ -8,44 +8,54 @@ class AuthenticationBloc
   final UserRepository _userRepository;
 
   AuthenticationBloc({required UserRepository userRepository})
-      : _userRepository = userRepository, super(null);
-
-  @override
-  AuthenticationState get initialState => Uninitialized();
-
-  @override
-  Stream<AuthenticationState> mapEventToState(
-    AuthenticationEvent event,
-  ) async* {
-    if (event is AppStarted) {
-      yield* _mapAppStartedToState();
-    } else if (event is LoggedIn) {
-      yield* _mapLoggedInToState();
-    } else if (event is LoggedOut) {
-      yield* _mapLoggedOutToState();
-    }
+      : _userRepository = userRepository,
+        super(Uninitialized()) {
+    on<AppStarted>(_mapAppStartedToState);
+    on<LoggedIn>(_mapLoggedInToState);
+    on<LoggedOut>(_mapLoggedOutToState);
   }
 
-  Stream<AuthenticationState> _mapAppStartedToState() async* {
+  Future<void> _mapAppStartedToState(
+    AppStarted event,
+    Emitter<AuthenticationState?> emit,
+  ) async {
     try {
       final isSignedIn = await _userRepository.isSignedIn();
+      emit(isSignedIn ? const Authenticated() : Unauthenticated());
       if (isSignedIn) {
-        final name = await _userRepository.getUser();
-        yield Authenticated(name!);
-      } else {
-        yield Unauthenticated();
+        // Fire-and-forget: silently repairs accounts created before
+        // onUserCreated was deployed (missing Firestore displayName).
+        unawaited(_userRepository.backfillDisplayNameIfMissing());
       }
     } catch (_) {
-      yield Unauthenticated();
+      emit(Unauthenticated());
     }
   }
 
-  Stream<AuthenticationState> _mapLoggedInToState() async* {
-    yield Authenticated(await _userRepository.getUser() ?? '');
+  Future<void> _mapLoggedInToState(
+    LoggedIn event,
+    Emitter<AuthenticationState?> emit,
+  ) async {
+    emit(const Authenticated());
+    // Fire-and-forget: covers the race where a brand-new user reaches the
+    // app before onUserCreated finishes writing users/{uid}. backfillDisplayName
+    // calls the updateDisplayName Cloud Function (Admin SDK) which creates
+    // the doc if missing — so any client-side update on users/{uid} after
+    // this completes (e.g. adding a friend) is guaranteed to find the doc.
+    unawaited(_userRepository.backfillDisplayNameIfMissing());
   }
 
-  Stream<AuthenticationState> _mapLoggedOutToState() async* {
-    yield Unauthenticated();
-    _userRepository.signOut();
+  Future<void> _mapLoggedOutToState(
+    LoggedOut event,
+    Emitter<AuthenticationState?> emit,
+  ) async {
+    try {
+      await _userRepository.signOut();
+    } catch (e) {
+      // Sign-out failures (network, platform) must not leave the user
+      // stuck in an authenticated state. Always emit Unauthenticated.
+      addError(e);
+    }
+    emit(Unauthenticated());
   }
 }

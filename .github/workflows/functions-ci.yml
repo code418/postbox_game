@@ -1,0 +1,34 @@
+name: Functions CI
+
+on:
+  pull_request:
+  # Commits pushed straight to master skipped lint/build/test entirely — the
+  # workflow only ever saw proposed merges.
+  push:
+    branches:
+      - master
+
+jobs:
+  lint-build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          # Match functions/package.json `"engines": {"node": "22"}` so CI
+          # uses the same runtime as production. Previously pinned to 20.
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: functions/package-lock.json
+      - name: Install dependencies
+        working-directory: functions
+        run: npm ci
+      - name: Lint
+        working-directory: functions
+        run: npm run lint
+      - name: Test (implicitly builds via npm run build)
+        # `npm test` runs `npm run build && nyc mocha …`, so it covers the
+        # previous "Build TypeScript" step too. Catches TS regressions AND
+        # failing unit tests before the PR merges.
+        working-directory: functions
+        run: npm test

@@ -1,20 +1,16 @@
 import 'package:flutter/material.dart';
 
 class RegisterButton extends StatelessWidget {
-  final VoidCallback _onPressed;
+  final VoidCallback? _onPressed;
 
-  RegisterButton({Key key, VoidCallback onPressed})
-      : _onPressed = onPressed,
-        super(key: key);
+  const RegisterButton({super.key, VoidCallback? onPressed})
+      : _onPressed = onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return ElevatedButton(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(30.0),
-      ),
+    return FilledButton(
       onPressed: _onPressed,
-      child: Text('Register'),
+      child: const Text('Create account'),
     );
   }
 }

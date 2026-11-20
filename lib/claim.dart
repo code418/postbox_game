@@ -1,238 +1,346 @@
-//import 'dart:math';
+import 'dart:async';
 
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_compass/flutter_compass.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:geolocator/geolocator.dart';
-//import './compass.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:postbox_game/analytics_service.dart';
+import 'package:postbox_game/app_preferences.dart';
+import 'package:postbox_game/remote_config_service.dart';
+import 'package:postbox_game/james_controller.dart';
+import 'package:postbox_game/james_messages.dart';
+import 'package:postbox_game/location_service.dart';
+import 'package:postbox_game/streak_service.dart';
+import 'package:postbox_game/theme.dart';
+import 'package:postbox_game/widgets/claim_quiz_sheet.dart';
 
-enum ClaimStage { searching, results }
+// ─────────────────────────────────────────────────────────────────────────────
+// Stage enum
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The three top-level states owned by the [Claim] screen.
+///
+/// Everything from `searching` onward is managed by [ClaimQuizSheet].
+enum ClaimStage { initial, scanning, quizzing }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Theme helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+Color _warning(BuildContext c) => Theme.of(c).brightness == Brightness.dark
+    ? AppColors.warningTextDark
+    : AppColors.warningTextLight;
+
+Color _error(BuildContext c) => Theme.of(c).brightness == Brightness.dark
+    ? AppColors.errorTextDark
+    : AppColors.errorTextLight;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Widget
+// ─────────────────────────────────────────────────────────────────────────────
 
 class Claim extends StatefulWidget {
+  const Claim({super.key, this.autoScan = false});
+
+  /// When true, a scan is kicked off automatically on first build. Used by
+  /// the Android home-screen widget deep-link.
+  final bool autoScan;
+
   @override
-  ClaimState createState() => ClaimState();
+  State<Claim> createState() => _ClaimState();
 }
 
-class ClaimState extends State<Claim> {
-  double _lat = 0;
-  double _lng = 0;
-  int _count = 0;
-  int _maxPoints = 0;
-  int _minPoints = 0;
-  int _EIIR = 0;
-  int _GR = 0;
-  int _GVR = 0;
-  int _GVIR = 0;
-  int _VR = 0;
-  int _EVIIR = 0;
-  int _EVIIIR = 0;
+class _ClaimState extends State<Claim> {
+  ClaimStage _stage = ClaimStage.initial;
+  LatLng? _scanPosition;
+  DistanceUnit _distanceUnit = DistanceUnit.meters;
 
-  int nne = 0;
-  int ne = 0;
-  int ene = 0;
-  int e = 0;
-  int ese = 0;
-  int se = 0;
-  int sse = 0;
-  int s = 0;
-  int ssw = 0;
-  int sw = 0;
-  int wsw = 0;
-  int w = 0;
-  int wnw = 0;
-  int nw = 0;
-  int nnw = 0;
-  int n = 0;
-
-  double? _direction;
-  ClaimStage currentStage = ClaimStage.searching;
+  final StreakService _streakService = StreakService();
+  // Cached so StreamBuilder doesn't re-subscribe on every rebuild.
+  late final Stream<int?> _streakStream = _streakService.streakStream();
 
   @override
   void initState() {
     super.initState();
-    FlutterCompass.events!.listen((CompassEvent event) {
-      setState(() {
-        _direction = event.heading;
-      });
+    AppPreferences.getDistanceUnit().then((unit) {
+      if (mounted) setState(() => _distanceUnit = unit);
     });
-  }
-
-  final HttpsCallable callable = FirebaseFunctions.instance
-      .httpsCallable('nearbyPostboxes');
-  Future getPosition() async {
-    Position position = await Geolocator
-        .getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
-    return position;
+    AppPreferences.distanceUnitChanged.addListener(_onDistanceUnitChanged);
+    if (widget.autoScan) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_startScan());
+      });
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    var size = MediaQuery.of(context).size;
+  void dispose() {
+    AppPreferences.distanceUnitChanged.removeListener(_onDistanceUnitChanged);
+    super.dispose();
+  }
 
-    /*24 is for notification bar on Android*/
-    final double itemHeight = (size.height - kToolbarHeight - 2) / 2;
-    final double itemWidth = size.width / 2;
-    return Scaffold(
-        appBar: AppBar(
-          title: Text("Postboxes nearby"),
+  void _onDistanceUnitChanged() {
+    final unit = AppPreferences.distanceUnitChanged.value;
+    if (unit != null && mounted) setState(() => _distanceUnit = unit);
+  }
+
+  // ── Location acquisition ──────────────────────────────────────────────────
+
+  Future<void> _startScan() async {
+    if (_stage != ClaimStage.initial) return;
+    setState(() => _stage = ClaimStage.scanning);
+
+    try {
+      _distanceUnit = await AppPreferences.getDistanceUnit();
+      final position = await getPosition();
+      if (!mounted) return;
+      setState(() {
+        _scanPosition = LatLng(position.latitude, position.longitude);
+        _stage = ClaimStage.quizzing;
+      });
+    } on LocationServiceException catch (e) {
+      if (!mounted) return;
+      switch (e.kind) {
+        case LocationErrorKind.permissionPermanentlyDenied:
+          unawaited(Analytics.locationPermissionPermanentlyDenied());
+          _showPermissionDeniedSnackBar();
+        case LocationErrorKind.servicesDisabled:
+          _showLocationServicesDisabledSnackBar();
+        case LocationErrorKind.permissionDenied:
+          _showErrorSnackBar(e.message);
+      }
+      final isPermission =
+          e.kind == LocationErrorKind.permissionDenied ||
+              e.kind == LocationErrorKind.permissionPermanentlyDenied;
+      JamesController.of(context)?.show(isPermission
+          ? JamesMessages.nearbyErrorPermission.resolve()
+          : JamesMessages.claimErrorGeneral.resolve());
+      setState(() => _stage = ClaimStage.initial);
+    } catch (_) {
+      if (!mounted) return;
+      _showErrorSnackBar('Could not get your location. Please try again.');
+      JamesController.of(context)
+          ?.show(JamesMessages.claimErrorGeneral.resolve());
+      setState(() => _stage = ClaimStage.initial);
+    }
+  }
+
+  // ── Quiz completion ───────────────────────────────────────────────────────
+
+  /// Called by [ClaimQuizSheet] when the flow reaches any terminal state.
+  /// Shows a brief SnackBar on success and resets to [ClaimStage.initial].
+  void _onQuizCompleted(ClaimQuizResult result) {
+    if (!mounted) return;
+    if (result.claimedCount > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.claimedCount > 1
+              ? '${result.claimedCount} postboxes claimed! +${result.pointsEarned} pts'
+              : 'Postbox claimed! +${result.pointsEarned} pts'),
         ),
-        body: OrientationBuilder(
-          builder: (context, orientation) {
-            return GridView.count(
-              // Create a grid with 2 columns in portrait mode, or 3 columns in
-              // landscape mode.
-              childAspectRatio: orientation == Orientation.portrait ? 1.5 : 1,
-              crossAxisCount: orientation == Orientation.portrait ? 1 : 2,
-              // Generate 100 Widgets that display their index in the List
-              children: getCustomContainer(),
-            );
-          },
-        ));
+      );
+    }
+    _resetToInitial();
   }
 
-  List<Widget> getCustomContainer() {
-    switch (currentStage) {
-      case ClaimStage.searching:
-        return _loadingList();
-      case ClaimStage.results:
-        return _resultsList();
-    }
+  void _resetToInitial() {
+    if (!mounted) return;
+    setState(() {
+      _stage = ClaimStage.initial;
+      _scanPosition = null;
+    });
   }
 
-  List<Widget> _loadingList() => [Text('Searching nearby location...')];
+  // ── SnackBar helpers ───────────────────────────────────────────────────────
 
-  List<Widget> _resultsList() => [
-        _buildList(),        
-      ];
-
-  Widget _geolocateButton(String buttonLabel) => ElevatedButton(
-        onPressed: () async {
-          try {
-            setState(() {
-              currentStage = ClaimStage.searching;
-            });
-            Position position = await getPosition();
-            final HttpsCallableResult result = await callable.call(
-              <String, dynamic>{
-                'lat': position.latitude,
-                'lng': position.longitude,
-                'meters': 30,
-              },
-            );
-            print(result.data);
-            print(result.data['compass']);
-            setState(() {
-              _lat = position.latitude;
-              _lng = position.longitude;
-              _count = result.data['counts']['total'];
-              _maxPoints = result.data['points']['max'];
-              _minPoints = result.data['points']['min'];
-              currentStage = ClaimStage.results;
-              nne = result.data['compass']['NNE'] ?? 0;
-               ne =  result.data['compass']['NE'] ?? 0;
-               ene =  result.data['compass']['ENE'] ?? 0;
-               e =  result.data['compass']['E'] ?? 0;
-               ese =  result.data['compass']['ESE'] ?? 0;
-               se =  result.data['compass']['SE'] ?? 0;
-               sse =  result.data['compass']['SSE'] ?? 0;
-               s =  result.data['compass']['S'] ?? 0;
-               ssw =  result.data['compass']['SSW'] ?? 0;
-               sw =  result.data['compass']['SW'] ?? 0;
-               wsw =  result.data['compass']['WSW'] ?? 0;
-               w =  result.data['compass']['W'] ?? 0;
-               wnw =  result.data['compass']['WNW'] ?? 0;
-               nw =  result.data['compass']['NW'] ?? 0;
-               nnw =  result.data['compass']['NNW'] ?? 0;
-               n =  result.data['compass']['N'] ?? 0;
-               _EIIR = result.data['counts']['EIIR'] ?? 0;
-               _GR = result.data['counts']['GR'] ?? 0;
-               _GVR = result.data['counts']['GVR'] ?? 0;
-               _GVIR = result.data['counts']['GVIR'] ?? 0;
-               _VR = result.data['counts']['VR'] ?? 0;
-               _EVIIR = result.data['counts']['EVIIR'] ?? 0;
-               _EVIIR = result.data['counts']['EVI_EVIIR'] ?? 0;
-            });
-          } on FirebaseFunctionsException catch (e) {
-            print('caught firebase functions exception');
-            print(e.code);
-            print(e.message);
-            print(e.details);
-          } catch (e) { 
-            setState(() {
-              currentStage = ClaimStage.searching;
-            });
-            print('caught generic exception');
-            print(e);
-          }
-        },
-        child: Text(buttonLabel),
-      );
-
-  Widget _buildList() {
-    List<Widget> list = [
-      _geolocateButton('Refresh location'),
-      _tile('Postboxes Nearby', '$_count', Icons.location_searching),
-    ];
-    if (_maxPoints != _minPoints) {
-      list.add(
-        _tile('Points Available', '$_minPoints - $_maxPoints',
-            Icons.arrow_upward),
-      );
-    } else {
-      list.add(
-        _tile('Points Available', '$_maxPoints', Icons.arrow_upward),
-      );
-    }
-    if(_EIIR > 0){
-      list.add(
-        _tile('EIIR', '$_EIIR', Icons.arrow_upward),
-      );
-    }
-    if(_GVIR > 0){
-      list.add(
-        _tile('GVIR', '$_GVIR', Icons.arrow_upward),
-      );
-    }
-    if(_EVIIIR > 0){
-      list.add(
-        _tile('EVIIIR', '$_EVIIIR', Icons.arrow_upward),
-      );
-    }
-    if(_GVR > 0){
-      list.add(
-        _tile('GVR', '$_GVR', Icons.arrow_upward),
-      );
-    }
-    if(_GR > 0){
-      list.add(
-        _tile('GR', '$_GR', Icons.arrow_upward),
-      );
-    }
-    if(_EVIIR > 0){
-      list.add(
-        _tile('EVIIR', '$_EVIIR', Icons.arrow_upward),
-      );
-    }
-    if(_VR > 0){
-      list.add(
-        _tile('VR', '$_VR', Icons.arrow_upward),
-      );
-    }
-    return ListView(
-      children: list,
+  void _showErrorSnackBar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: _error(context),
+      ),
     );
   }
 
-  ListTile _tile(String title, String subtitle, IconData icon) => ListTile(
-        title: Text(title,
-            style: TextStyle(
-              fontWeight: FontWeight.w500,
-              fontSize: 20,
-            )),
-        subtitle: Text(subtitle),
-        leading: Icon(
-          icon,
-          color: Colors.blue[500],
+  void _showPermissionDeniedSnackBar() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Location permission permanently denied.'),
+        backgroundColor: _error(context),
+        action: SnackBarAction(
+          label: 'Open Settings',
+          textColor: Colors.white,
+          onPressed: Geolocator.openAppSettings,
         ),
+      ),
+    );
+  }
+
+  void _showLocationServicesDisabledSnackBar() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Location services are disabled.'),
+        backgroundColor: _error(context),
+        action: SnackBarAction(
+          label: 'Open Settings',
+          textColor: Colors.white,
+          onPressed: Geolocator.openLocationSettings,
+        ),
+      ),
+    );
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    // While acquiring position, show a brief loading indicator so the user
+    // gets immediate feedback on tap.
+    if (_stage == ClaimStage.scanning) {
+      return const Center(child: CircularProgressIndicator(color: postalRed));
+    }
+
+    // Once we have a position, hand off to ClaimQuizSheet for the full flow.
+    if (_stage == ClaimStage.quizzing && _scanPosition != null) {
+      return ClaimQuizSheet(
+        scanPosition: _scanPosition!,
+        onCompleted: _onQuizCompleted,
+        onCancel: _resetToInitial,
+        streakStream: _streakStream,
       );
+    }
+
+    // Default: initial state with scan button + streak badge.
+    return _buildInitial(context);
+  }
+
+  Widget _buildInitial(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Landscape gives this body only a few hundred logical pixels of height,
+        // where a full-height centred column hides the scan button below the
+        // fold. Lay the illustration beside the text + button instead; portrait
+        // keeps the original centred column.
+        final landscape = constraints.maxWidth > constraints.maxHeight;
+        final illustration = SvgPicture.asset(
+          'assets/postbox.svg',
+          height: landscape ? 72 : 100,
+          colorFilter: const ColorFilter.mode(postalRed, BlendMode.srcIn),
+          // Decorative — "Find a postbox to claim" header carries the meaning.
+          excludeFromSemantics: true,
+        );
+        final title = Text(
+          'Find a postbox to claim',
+          style: Theme.of(context)
+              .textTheme
+              .headlineSmall
+              ?.copyWith(fontWeight: FontWeight.bold),
+          textAlign: landscape ? TextAlign.start : TextAlign.center,
+        );
+        final subtitle = Text(
+          'Stand within ${AppPreferences.formatShortDistance(RemoteConfigService.instance.claimRadiusMeters, _distanceUnit)} of a postbox, then tap below to check if you can claim it.',
+          style: Theme.of(context)
+              .textTheme
+              .bodyMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          textAlign: landscape ? TextAlign.start : TextAlign.center,
+        );
+        // Streak badge — only shown when the user has an active streak.
+        final streakBadge = StreamBuilder<int?>(
+          stream: _streakStream,
+          builder: (context, snapshot) {
+            final streak = snapshot.data ?? 0;
+            if (streak <= 0) return const SizedBox.shrink();
+            return Container(
+              margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+              decoration: BoxDecoration(
+                color: _warning(context).withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(20),
+                border:
+                    Border.all(color: _warning(context).withValues(alpha: 0.40)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('🔥', style: TextStyle(fontSize: 16)),
+                  const SizedBox(width: 6),
+                  Text(
+                    '$streak-day streak',
+                    style: TextStyle(
+                      color: _warning(context),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+        final scanButton = FilledButton.icon(
+          onPressed: _startScan,
+          icon: const Icon(Icons.radar),
+          label: const Text('Scan for postboxes nearby'),
+        );
+
+        if (landscape) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xl, AppSpacing.xl, AppSpacing.xl, 100),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                illustration,
+                const SizedBox(width: AppSpacing.xl),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      title,
+                      const SizedBox(height: AppSpacing.sm),
+                      subtitle,
+                      const SizedBox(height: AppSpacing.lg),
+                      streakBadge,
+                      scanButton,
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.only(
+            top: AppSpacing.xl,
+            left: AppSpacing.xl,
+            right: AppSpacing.xl,
+            bottom: 100,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight - 100),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                illustration,
+                const SizedBox(height: AppSpacing.lg),
+                title,
+                const SizedBox(height: AppSpacing.sm),
+                subtitle,
+                const SizedBox(height: AppSpacing.lg),
+                streakBadge,
+                scanButton,
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }

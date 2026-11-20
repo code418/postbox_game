@@ -8,10 +8,11 @@
          FlutterApplication and put your custom class here. -->
     <application
         android:name="${applicationName}"
-        android:label="postbox_game"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
+            android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -24,14 +25,60 @@
             <meta-data
                 android:name="io.flutter.app.android.SplashScreenUntilFirstFrame"
                 android:value="true" />
+            <!-- Flutter's built-in deep linking (on by default since 3.27)
+                 would push every VIEW intent into the Navigator as a named
+                 route. Invite links are handled by app_links
+                 (lib/main.dart), and widget/tile/complication taps by
+                 home_widget, so the router copy would only land in
+                 unknownRoute and log a non-fatal per link. -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Deep link from the home-screen widget. See
+                 PostboxWidgetProvider.kt and lib/services/home_widget_service.dart. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="postbox" android:host="claim" />
+            </intent-filter>
         </activity>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="postbox_social" />
+        <!-- Analytics is ON by default via the runtime enable in
+             applyStoredTelemetryPreferences() at cold start (opt-out model).
+             This flag stays false so an opted-OUT user never leaks events in
+             the window between process start and that runtime call applying
+             their stored preference. Crashlytics/Performance have no such
+             flags — they run with in-app Settings opt-outs only. -->
+        <meta-data
+            android:name="firebase_analytics_collection_enabled"
+            android:value="false" />
+        <!-- Home-screen widget. -->
+        <receiver
+            android:name=".PostboxWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/postbox_widget_info" />
+        </receiver>
     </application>
+    <!-- GPS is required for both phone and Wear OS builds. Device-specific
+         features (touchscreen, watch type, automotive) are declared in flavor
+         manifests under src/phone/ and src/wear/. -->
+    <uses-feature android:name="android.hardware.location.gps" android:required="true"/>
+
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 </manifest>

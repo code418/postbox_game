@@ -1,21 +1,79 @@
 {
   "hosting": {
-    "public": "public",
-    "ignore": [
-      "firebase.json",
-      "**/.*",
-      "**/node_modules/**"
+    "public": "build/web",
+    "cleanUrls": true,
+    "ignore": ["firebase.json", "**/node_modules/**", "**/.last_build_id", "**/.DS_Store"],
+    "headers": [
+      {
+        "source": "/.well-known/apple-app-site-association",
+        "headers": [{ "key": "Content-Type", "value": "application/json" }]
+      },
+      {
+        "source": "/.well-known/assetlinks.json",
+        "headers": [{ "key": "Content-Type", "value": "application/json" }]
+      },
+      {
+        "regex": "^/[^.]*$",
+        "headers": [{ "key": "Link", "value": "</privacy-policy>; rel=\"privacy-policy\", </support>; rel=\"help\"" }]
+      }
     ],
     "rewrites": [
-      {
-        "source": "**",
-        "destination": "/index.html"
-      }
+      { "source": "/invite/**", "destination": "/invite.html" },
+      { "regex": "^/[^.]*$", "destination": "/index.html" }
     ]
   },
   "functions": {
+    "source": "functions",
+    "ignore": [
+      "node_modules",
+      ".git",
+      "firebase-debug.log",
+      "firebase-debug.*.log",
+      "*.local",
+      "*-????????????.json",
+      "pre-*.json",
+      "post-*.json",
+      "interpreter*",
+      ".last_import_manifest.json",
+      ".nyc_output",
+      ".vscode"
+    ],
     "predeploy": [
-      "npm --prefix \"$RESOURCE_DIR\" run lint"
+      "npm_config_script_shell=/bin/bash (cd functions && npm run lint)",
+      "npm_config_script_shell=/bin/bash (cd functions && npm test)"
     ]
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "remoteconfig": {
+    "template": "remoteconfig.template.json"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "the-postbox-game",
+          "appId": "1:176793005702:android:fbdc8d42630c3ffd",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "the-postbox-game",
+          "configurations": {
+            "android": "1:176793005702:android:fbdc8d42630c3ffd",
+            "ios": "1:176793005702:ios:471dddd78becfe8c1eab07",
+            "macos": "1:176793005702:ios:471dddd78becfe8c1eab07",
+            "web": "1:176793005702:web:3be3d668ccca8df91eab07",
+            "windows": "1:176793005702:web:d5b26f69d318dc4b1eab07"
+          }
+        }
+      }
+    }
   }
 }
