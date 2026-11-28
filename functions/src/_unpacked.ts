@@ -128,6 +128,10 @@ export interface UnpackedStats {
    *  boxes found), at most [FRIEND_AWARDS_LIMIT]. Uids only, like
    *  [friendStreaks]. Filled in by the builder. */
   friendAwards: Array<{ uid: string; daysActive: number; uniquePostboxes: number }>;
+  /** "everyone" when [friendAwards] is the whole game's top hunters rather
+   *  than the player's friends (the award's namesake), so the app can word
+   *  the card to match. Absent for everyone else. */
+  awardField?: "everyone";
   /** Days the player scored the most points (or tied for the most), among
    *  their friends and among every player. A day counts only when someone
    *  else in that group also scored. Filled in by the builder. */

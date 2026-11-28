@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -75,6 +76,11 @@ String unpackedPlainText(String text) => _countUp(text, 1);
 
 String _plural(int n, String one, String many) =>
     '${_n(n)} ${n == 1 ? one : many}';
+
+/// "A", "A and B", "A, B and C".
+String _andList(List<String> items) => items.length <= 1
+    ? items.join()
+    : '${items.sublist(0, items.length - 1).join(', ')} and ${items.last}';
 
 /// The text that travels with the shared image. Like every other share card
 /// it carries the generic, campaign-tagged [kShareLinkUrl] rather than the
@@ -179,15 +185,18 @@ List<UnpackedCardData> buildUnpackedCards(UnpackedRecap recap,
     ));
   }
 
-  if (s.monarchCounts.isNotEmpty) {
-    // A collection: which of the known cyphers the player has, with plain
-    // boxes as a footnote (they aren't a cypher) and the rest still to find.
-    final cyphers = [
-      for (final e in s.monarchCounts)
-        if (e.key != MonarchInfo.plainKey) e,
-    ];
+  // A collection: which of the known cyphers the player has, with plain
+  // boxes as a footnote (they aren't a cypher) and the rest still to find.
+  // Anything that isn't a known cypher counts as plain (old snapshots can
+  // carry raw OSM values such as "no"). No card without a single cypher:
+  // "0 of 9" is nothing to celebrate.
+  final cyphers = [
+    for (final e in s.monarchCounts)
+      if (MonarchInfo.all.contains(e.key)) e,
+  ];
+  if (cyphers.isNotEmpty) {
     final plain = s.monarchCounts
-        .where((e) => e.key == MonarchInfo.plainKey)
+        .where((e) => !MonarchInfo.all.contains(e.key))
         .fold<int>(0, (a, e) => a + e.value);
     final have = {for (final e in cyphers) e.key};
     final collected = MonarchInfo.all.where(have.contains).length;
@@ -206,7 +215,7 @@ List<UnpackedCardData> buildUnpackedCards(UnpackedRecap recap,
         children: [
           // Every cypher collected, so the rare ones (always the smallest
           // counts) aren't cut off the bottom.
-          if (cyphers.isNotEmpty) _MonarchBars(counts: cyphers),
+          _MonarchBars(counts: cyphers),
           if (plain > 0)
             _Note('Plus ${_plural(plain, 'plain box', 'plain boxes')} '
                 'with no cypher.'),
@@ -221,7 +230,9 @@ List<UnpackedCardData> buildUnpackedCards(UnpackedRecap recap,
           ],
         ],
       ),
-      james: JamesMessages.unpackedMonarchs.resolve(),
+      james: collected == 1
+          ? JamesMessages.unpackedMonarchsOne
+          : JamesMessages.unpackedMonarchs.resolve(),
     ));
   }
 
@@ -280,18 +291,24 @@ List<UnpackedCardData> buildUnpackedCards(UnpackedRecap recap,
 
   final weekPoints = s.weekdayPoints.fold<int>(0, (a, b) => a + b);
   if (weekPoints > 0) {
-    var best = 0;
-    for (var i = 1; i < s.weekdayPoints.length; i++) {
-      if (s.weekdayPoints[i] > s.weekdayPoints[best]) best = i;
-    }
-    final day = weekdayNames[best];
+    // Every day with the top score: a tie is said as a tie, not as "more
+    // than any other day".
+    final top = s.weekdayPoints.reduce(math.max);
+    final bestDays = [
+      for (final (i, v) in s.weekdayPoints.indexed)
+        if (v == top) weekdayNames[i],
+    ];
+    final tied = bestDays.length > 1;
     cards.add(UnpackedCardData(
       id: 'weekday',
       background: const Color(0xFF0E4D64),
       eyebrow: 'DAYS OF THE WEEK',
-      headline: '${day}s',
-      detail: '${_plural(s.weekdayPoints[best], 'point', 'points')} on '
-          '${day}s, more than any other day of the week.',
+      headline: _andList([for (final d in bestDays) '${d}s']),
+      detail: tied
+          ? '${_plural(top, 'point', 'points')} on each, a dead heat for '
+              'your best day of the week.'
+          : '${_plural(top, 'point', 'points')} on ${bestDays.single}s, '
+              'more than any other day of the week.',
       body: _BarChart(
         values: s.weekdayPoints,
         labels: [for (final d in weekdayNames) d.substring(0, 3)],
@@ -300,7 +317,9 @@ List<UnpackedCardData> buildUnpackedCards(UnpackedRecap recap,
             '${weekdayNames[i]} ${_fmt(v)}'
         ].join(', ')}',
       ),
-      james: JamesMessages.unpackedWeekday(day),
+      james: tied
+          ? JamesMessages.unpackedWeekdayTie
+          : JamesMessages.unpackedWeekday(bestDays.single),
     ));
   }
 
@@ -379,7 +398,7 @@ List<UnpackedCardData> buildUnpackedCards(UnpackedRecap recap,
                 ? 'All ${_n(s.uniquePostboxes)} of your postboxes were here.'
                 : '${_n(s.topCountyBoxes)} of your '
                     '${_plural(s.uniquePostboxes, 'postbox', 'postboxes')} '
-                    'were here.',
+                    '${s.topCountyBoxes == 1 ? 'was' : 'were'} here.',
         if (s.countiesVisited > 1)
           'You hunted in ${_plural(s.countiesVisited, 'county', 'counties')}.',
       ].join(' '),
@@ -493,8 +512,11 @@ List<UnpackedCardData> buildUnpackedCards(UnpackedRecap recap,
       headline: s.year == 2026
           ? 'The Inaugural\nMike H Award'
           : 'The ${s.year}\nMike H Award',
-      detail: 'For dedication in the hunt for postboxes, among you and your '
-          'friends. Judged on days out hunting.',
+      detail: s.awardEveryone
+          ? 'For dedication in the hunt for postboxes, among the keenest '
+              'hunters in the game. Judged on days out hunting.'
+          : 'For dedication in the hunt for postboxes, among you and your '
+              'friends. Judged on days out hunting.',
       body: _PodiumSteps(
         steps: [
           for (final e in award.field.take(3))
@@ -505,7 +527,9 @@ List<UnpackedCardData> buildUnpackedCards(UnpackedRecap recap,
                 '${_plural(s.daysActive, 'day', 'days')} out hunting.'
             : null,
       ),
-      james: JamesMessages.unpackedAward(award.place),
+      james: s.awardEveryone && award.place == 0
+          ? JamesMessages.unpackedAwardNamesake
+          : JamesMessages.unpackedAward(award.place),
     ));
   }
 

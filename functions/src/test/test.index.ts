@@ -7186,8 +7186,11 @@ describe("Unpacked: buildUnpackedSnapshots (mock Firestore)", () => {
     await buildUnpackedSnapshots(2026, db, "2026-12-01");
     assert.deepStrictEqual(writes.get(`unpacked/2026/players/${mike}`)!.friendAwards,
       [{ uid: "alice", daysActive: 1, uniquePostboxes: 1 }]);
+    // The app words his card for a field of everyone.
+    assert.strictEqual(writes.get(`unpacked/2026/players/${mike}`)!.awardField, "everyone");
     // Everyone else is still judged among their friends only.
     assert.deepStrictEqual(writes.get("unpacked/2026/players/alice")!.friendAwards, []);
+    assert.ok(!("awardField" in writes.get("unpacked/2026/players/alice")!));
   });
 
   it("lists other counties only where another player claimed too", async () => {

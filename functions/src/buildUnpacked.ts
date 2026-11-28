@@ -14,6 +14,7 @@ import {
   PostboxMeta,
   LaunchNotifyState,
   UNPACKED_SNAPSHOT_VERSION,
+  AWARD_NAMESAKE_UID,
   FIRST_UNPACKED_YEAR,
   applyBoxFans,
   applyPercentiles,
@@ -207,6 +208,7 @@ export async function buildUnpackedSnapshots(
     for (const { uid, stats } of chunk) {
       stats.friendStreaks = friendStreaksFor(uid, friendsByUid.get(uid), streakByUid);
       stats.friendAwards = awardFieldFor(uid, friendsByUid.get(uid), statsByUid);
+      if (uid === AWARD_NAMESAKE_UID) stats.awardField = "everyone";
       const mine = players.get(uid)!.dayTotals;
       const friends = friendsByUid.get(uid);
       const friendDays = Array.isArray(friends)

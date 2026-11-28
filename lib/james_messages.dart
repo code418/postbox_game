@@ -589,6 +589,10 @@ abstract final class JamesMessages {
     ],
   );
 
+  /// The roll-call when the player found just the one cypher.
+  static const unpackedMonarchsOne =
+      "Just the one monarch so far. Loyal, I'll give you that.";
+
   static String unpackedBusiestMonth(String month) =>
       "$month, eh? Something in the air. Or the post.";
 
@@ -600,6 +604,9 @@ abstract final class JamesMessages {
       day == 'Saturday' || day == 'Sunday'
           ? "${day}s! The postboxes don't get a day off, and neither do you."
           : "${day}s, eh? Taking the long way round to work, I'll bet.";
+
+  /// The weekday card when two or more days tie for the most points.
+  static const unpackedWeekdayTie = "A dead heat! No favourites for you, then.";
 
   static String unpackedTopScorer({required bool everyone}) => everyone
       ? "Top of the whole lot! Somebody fetch the bunting."
@@ -614,6 +621,11 @@ abstract final class JamesMessages {
         _ =>
           "Not on the podium this year. Plenty of postboxes out there, though... chop chop!",
       };
+
+  /// The award card for its namesake, when he takes gold against the
+  /// whole game.
+  static const unpackedAwardNamesake =
+      "Gold, on the award with your name on it! And nobody can say it was fixed.";
 
   /// The favourite-postbox card, by how many days the box was claimed.
   static String unpackedFavourite(int days) =>
