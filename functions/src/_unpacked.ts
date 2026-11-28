@@ -474,6 +474,24 @@ export function friendAwardsFor(
     .slice(0, limit);
 }
 
+/** The player the Mike H Award is named after. He has no friends in the app,
+ *  so a friends-only podium would leave him without the award that bears his
+ *  name: his field is the whole game's top hunters instead. (A uid is no
+ *  secret: leaderboard rows carry them.) */
+export const AWARD_NAMESAKE_UID = "iPsPFN5LG6N0z2dNogRh8CEiEh12";
+
+/** The award podium candidates for [uid]: their friends ([friendAwardsFor]),
+ *  except for the award's namesake, who is judged against everyone with a
+ *  recap this year. */
+export function awardFieldFor(
+  uid: string,
+  friends: unknown,
+  statsByUid: ReadonlyMap<string, Pick<UnpackedStats, "daysActive" | "uniquePostboxes">>,
+  namesakeUid: string = AWARD_NAMESAKE_UID,
+): UnpackedStats["friendAwards"] {
+  return friendAwardsFor(uid, uid === namesakeUid ? [...statsByUid.keys()] : friends, statsByUid);
+}
+
 /** Per day: the best score, how many players had it, the best score below
  *  it, and how many players scored at all. Built once over every player. */
 export interface DayLeaders {

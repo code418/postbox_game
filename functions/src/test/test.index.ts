@@ -6694,6 +6694,32 @@ describe("Unpacked: pure helpers", () => {
     });
   });
 
+  describe("awardFieldFor", () => {
+    const st = (daysActive: number, uniquePostboxes: number) => ({ daysActive, uniquePostboxes });
+    const stats = new Map([
+      ["mike", st(146, 405)], ["jim", st(129, 285)], ["doc", st(104, 216)], ["rich", st(81, 204)],
+      ["me", st(13, 16)], ["idle", st(0, 0)],
+    ]);
+    it("judges the namesake against everyone, though he has no friends", () => {
+      assert.deepStrictEqual(unpacked.awardFieldFor("mike", [], stats, "mike"), [
+        { uid: "jim", daysActive: 129, uniquePostboxes: 285 },
+        { uid: "doc", daysActive: 104, uniquePostboxes: 216 },
+        { uid: "rich", daysActive: 81, uniquePostboxes: 204 },
+      ]);
+      assert.deepStrictEqual(unpacked.awardFieldFor("mike", undefined, stats, "mike").length, 3);
+    });
+    it("keeps everyone else to their friends", () => {
+      assert.deepStrictEqual(unpacked.awardFieldFor("me", ["rich"], stats, "mike"),
+        [{ uid: "rich", daysActive: 81, uniquePostboxes: 204 }]);
+      assert.deepStrictEqual(unpacked.awardFieldFor("me", [], stats, "mike"), []);
+    });
+    it("names the real namesake by default", () => {
+      const field = unpacked.awardFieldFor(unpacked.AWARD_NAMESAKE_UID, [],
+        new Map([[unpacked.AWARD_NAMESAKE_UID, st(1, 1)], ["jim", st(2, 2)]]));
+      assert.deepStrictEqual(field, [{ uid: "jim", daysActive: 2, uniquePostboxes: 2 }]);
+    });
+  });
+
   describe("top scorer days", () => {
     const days = (o: Record<string, number>) => new Map(Object.entries(o).map(([d, points]) => [d, { points }]));
     const me = days({ "2026-01-01": 9, "2026-01-02": 4, "2026-01-03": 2, "2026-01-04": 7 });
@@ -7144,6 +7170,24 @@ describe("Unpacked: buildUnpackedSnapshots (mock Firestore)", () => {
     assert.strictEqual(h.countiesCovered, 1);
     assert.strictEqual(h.daysWithClaims, 2, "the deleted user's claim isn't counted");
     assert.strictEqual(h.daysSoFar, 335);
+  });
+
+  it("gives the award's namesake a podium of the whole game's top hunters", async () => {
+    const mike = unpacked.AWARD_NAMESAKE_UID;
+    const { db, writes } = makeDb(
+      [
+        { id: "m1", userid: mike, dailyDate: "2026-04-01", points: 2, postboxes: "/postbox/p1" },
+        { id: "m2", userid: mike, dailyDate: "2026-04-02", points: 2, postboxes: "/postbox/p1" },
+        { id: "a1", userid: "alice", dailyDate: "2026-04-01", points: 2, postboxes: "/postbox/p2" },
+      ],
+      {},
+      { [mike]: { friends: [] }, alice: { friends: [] } },
+    );
+    await buildUnpackedSnapshots(2026, db, "2026-12-01");
+    assert.deepStrictEqual(writes.get(`unpacked/2026/players/${mike}`)!.friendAwards,
+      [{ uid: "alice", daysActive: 1, uniquePostboxes: 1 }]);
+    // Everyone else is still judged among their friends only.
+    assert.deepStrictEqual(writes.get("unpacked/2026/players/alice")!.friendAwards, []);
   });
 
   it("lists other counties only where another player claimed too", async () => {

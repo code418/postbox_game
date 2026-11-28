@@ -17,13 +17,13 @@ import {
   FIRST_UNPACKED_YEAR,
   applyBoxFans,
   applyPercentiles,
+  awardFieldFor,
   boxFans,
   communityHighlights,
   countyCounts,
   dayLeaders,
   decideLaunchNotify,
   finalizeUnpacked,
-  friendAwardsFor,
   friendStreaksFor,
   hasRecapCapableApp,
   launchNotifyBody,
@@ -206,7 +206,7 @@ export async function buildUnpackedSnapshots(
     const friendsByUid = new Map(users.map((u) => [u.id, u.exists ? u.data()?.friends : undefined]));
     for (const { uid, stats } of chunk) {
       stats.friendStreaks = friendStreaksFor(uid, friendsByUid.get(uid), streakByUid);
-      stats.friendAwards = friendAwardsFor(uid, friendsByUid.get(uid), statsByUid);
+      stats.friendAwards = awardFieldFor(uid, friendsByUid.get(uid), statsByUid);
       const mine = players.get(uid)!.dayTotals;
       const friends = friendsByUid.get(uid);
       const friendDays = Array.isArray(friends)
