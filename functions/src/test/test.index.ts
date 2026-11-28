@@ -6567,6 +6567,39 @@ describe("Unpacked: pure helpers", () => {
     });
   });
 
+  describe("monarchKeyFor", () => {
+    it("keeps every known cypher", () => {
+      for (const m of KNOWN_MONARCHS) assert.strictEqual(unpacked.monarchKeyFor(m), m);
+    });
+    it("counts plain, raw OSM and malformed values as NONE", () => {
+      for (const m of [undefined, null, "", "no", "none", "eiir", "VR;GR", 7]) {
+        assert.strictEqual(unpacked.monarchKeyFor(m), "NONE", String(m));
+      }
+    });
+  });
+
+  describe("displayReference", () => {
+    it("leaves a single reference alone, tidying its spaces", () => {
+      assert.strictEqual(unpacked.displayReference("BS5 207"), "BS5 207");
+      assert.strictEqual(unpacked.displayReference("  M4  361D "), "M4 361D");
+    });
+    it("says a shared postcode district once", () => {
+      assert.strictEqual(unpacked.displayReference("BS37 1022;BS37 1023"), "BS37 1022 & 1023");
+      assert.strictEqual(unpacked.displayReference("W1K 54; W1K 254"), "W1K 54 & 254");
+      assert.strictEqual(unpacked.displayReference("LS2 1;LS2 2;LS2 3"), "LS2 1, 2 & 3");
+    });
+    it("keeps whole references when the districts differ", () => {
+      assert.strictEqual(unpacked.displayReference("M4 1;M5 2"), "M4 1 & M5 2");
+      assert.strictEqual(unpacked.displayReference("A;B"), "A & B");
+    });
+    it("drops empty parts and repeats", () => {
+      assert.strictEqual(unpacked.displayReference("BS1 1;;BS1 1;"), "BS1 1");
+      assert.strictEqual(unpacked.displayReference(";"), null);
+      assert.strictEqual(unpacked.displayReference(""), null);
+      assert.strictEqual(unpacked.displayReference(undefined), null);
+    });
+  });
+
   describe("isoWeekday", () => {
     it("numbers Monday 1 through Sunday 7", () => {
       assert.strictEqual(unpacked.isoWeekday("2026-11-30"), 1); // Monday
@@ -6780,6 +6813,32 @@ describe("Unpacked: pure helpers", () => {
       assert.deepStrictEqual(s.friendStreaks, []);
       assert.deepStrictEqual(s.friendAwards, []);
       assert.deepStrictEqual(s.topScorerDays, { friends: 0, everyone: 0 });
+    });
+
+    it("counts an unrecognised cypher (an old import's raw \"no\") as a plain box", () => {
+      const acc = new unpacked.UnpackedAccumulator("u1", 2026);
+      acc.add(claim("2026-04-24", "x", 2, "no"));
+      acc.add(claim("2026-04-25", "x", 2, "no"));
+      acc.add(claim("2026-04-26", "y", 2, "EIIR"));
+      acc.add(claim("2026-04-27", "z", 2, ""));
+      const s = unpacked.finalizeUnpacked(acc, new Map())!;
+      assert.deepStrictEqual(s.monarchCounts, { NONE: 3, EIIR: 1 });
+      // The earliest 2-point claim is the "no" box: a plain find, not a "no" one.
+      assert.strictEqual(s.rarestFind.postboxId, "x");
+      assert.strictEqual(s.rarestFind.monarch, null);
+      assert.strictEqual(s.favouritePostboxes[0].monarch, null);
+    });
+
+    it("tidies OSM multi-references on the favourite and rarest boxes", () => {
+      const acc = new unpacked.UnpackedAccumulator("u1", 2026);
+      acc.add(claim("2026-05-01", "a", 7, "VR"));
+      acc.add(claim("2026-05-02", "a", 7, "VR"));
+      const meta = new Map<string, unpacked.PostboxMeta>([
+        ["a", { county: "Avon", reference: "BS37 1022;BS37 1023" }],
+      ]);
+      const s = unpacked.finalizeUnpacked(acc, meta)!;
+      assert.strictEqual(s.rarestFind.reference, "BS37 1022 & 1023");
+      assert.strictEqual(s.favouritePostboxes[0].reference, "BS37 1022 & 1023");
     });
 
     it("ranks favourite postboxes by days claimed, then rarity, keeping at most three", () => {

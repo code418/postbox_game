@@ -12,7 +12,7 @@
  * retroactive cypher corrections.
  */
 
-import { pointsForMonarch } from "./_getPoints";
+import { KNOWN_MONARCHS, pointsForMonarch } from "./_getPoints";
 
 /** First year the feature shipped. Account deletion erases every year from
  *  here to the current one. */
@@ -145,6 +145,34 @@ export function postboxIdFromPath(path: unknown): string | null {
   return id && id.length > 0 ? id : null;
 }
 
+/** The cypher a claim counts under: a known cypher, or "NONE" for a plain box
+ *  and for any value the game doesn't recognise. Postbox docs from before the
+ *  importer validated cyphers kept raw OSM values such as "no", and their
+ *  claims carry them; those must not show up as a cypher of their own. */
+export function monarchKeyFor(monarch: unknown): string {
+  return typeof monarch === "string" && KNOWN_MONARCHS.includes(monarch) ? monarch : "NONE";
+}
+
+/** A postbox reference as the recap shows it. OSM gives a box with two plates
+ *  both references, "BS37 1022;BS37 1023"; that becomes "BS37 1022 & 1023"
+ *  (a shared postcode district said once). Null when there is nothing. */
+export function displayReference(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const parts = [...new Set(
+    raw.split(";").map((p) => p.trim().replace(/\s+/g, " ")).filter((p) => p.length > 0),
+  )];
+  if (parts.length <= 1) return parts[0] ?? null;
+  const district = (p: string): string | null => {
+    const space = p.indexOf(" ");
+    return space > 0 ? p.slice(0, space) : null;
+  };
+  const first = district(parts[0]);
+  const shown = first !== null && parts.every((p) => district(p) === first) ?
+    [parts[0], ...parts.slice(1).map((p) => p.slice(first.length + 1))] :
+    parts;
+  return `${shown.slice(0, -1).join(", ")} & ${shown[shown.length - 1]}`;
+}
+
 /** ISO weekday (1 = Monday … 7 = Sunday) of a "YYYY-MM-DD" date. */
 export function isoWeekday(date: string): number {
   const dow = new Date(date + "T00:00:00Z").getUTCDay(); // 0 = Sunday
@@ -215,7 +243,7 @@ export class UnpackedAccumulator {
     this.points += points;
     this.postboxes.add(c.postboxId);
     this.days.add(c.dailyDate);
-    const monarchKey = typeof c.monarch === "string" && c.monarch.length > 0 ? c.monarch : "NONE";
+    const monarchKey = monarchKeyFor(c.monarch);
     this.monarchCounts[monarchKey] = (this.monarchCounts[monarchKey] ?? 0) + 1;
     const month = parseInt(c.dailyDate.slice(5, 7), 10);
     if (month >= 1 && month <= 12) this.monthCounts[month - 1]++;
@@ -305,7 +333,7 @@ export function finalizeUnpacked(
         postboxId: id,
         claims: b.claims,
         monarch: b.monarch,
-        reference: typeof m?.reference === "string" && m.reference.length > 0 ? m.reference : null,
+        reference: displayReference(m?.reference),
         county: typeof m?.county === "string" && m.county.length > 0 ? m.county : null,
         fans: 1,
         topFan: true,
@@ -334,7 +362,7 @@ export function finalizeUnpacked(
     busiestDays,
     rarestFind: {
       ...acc.rarest,
-      reference: typeof ref === "string" && ref.length > 0 ? ref : null,
+      reference: displayReference(ref),
       county: typeof rarestCounty === "string" && rarestCounty.length > 0 ? rarestCounty : null,
     },
     monarchCounts: { ...acc.monarchCounts },
