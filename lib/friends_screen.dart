@@ -11,6 +11,7 @@ import 'package:postbox_game/deep_links.dart';
 import 'package:postbox_game/display_name_utils.dart';
 import 'package:postbox_game/maintenance_guard.dart';
 import 'package:postbox_game/services/friends_repository.dart';
+import 'package:postbox_game/services/ignored_adders_store.dart';
 import 'package:postbox_game/services/invite_service.dart';
 import 'package:postbox_game/services/perf_service.dart';
 import 'package:postbox_game/services/user_properties_publisher.dart';
@@ -81,6 +82,90 @@ Map<String, String> namesFromLookup(
           if (!found.containsKey(uid)) uid: '',
     };
 
+/// Which of the players who have this player on their list ([adderUids]) to
+/// offer an add-back to: not this player ([me]), not anyone already in
+/// [friends], and not anyone this player chose to ignore. Keeps the order.
+@visibleForTesting
+List<String> addedYouPending(
+  Iterable<String> adderUids, {
+  required String? me,
+  required Set<String> friends,
+  required Set<String> ignored,
+}) =>
+    [
+      for (final uid in adderUids)
+        if (uid != me && !friends.contains(uid) && !ignored.contains(uid)) uid,
+    ];
+
+/// The name an "Added you" row shows for [displayName].
+String _addedYouName(String? displayName) {
+  final name = displayName?.trim() ?? '';
+  return name.isNotEmpty ? name : 'A player';
+}
+
+/// One "Added you" row: a player who has this player as a friend, with an
+/// Ignore button (stop suggesting them) and an "Add back".
+class AddedYouTile extends StatelessWidget {
+  const AddedYouTile({
+    super.key,
+    required this.displayName,
+    required this.addingBack,
+    required this.onAddBack,
+    required this.onIgnore,
+    this.onTap,
+  });
+
+  final String? displayName;
+
+  /// True while the add-back is in flight; disables "Add back".
+  final bool addingBack;
+  final VoidCallback onAddBack;
+  final VoidCallback onIgnore;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        onTap: onTap,
+        leading: CircleAvatar(
+          backgroundColor: postalGold,
+          child: Text(
+            initialsFor(displayName ?? ''),
+            style: const TextStyle(
+              color: royalNavy,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
+          ),
+        ),
+        title: Text(_addedYouName(displayName),
+            overflow: TextOverflow.ellipsis),
+        subtitle: const Text('Has you as a friend'),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              icon: Icon(Icons.close,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+              tooltip: 'Ignore',
+              onPressed: onIgnore,
+            ),
+            // The theme gives filled buttons an infinite minimum width
+            // (page-level CTAs); inside a ListTile that is an unbounded
+            // layout, so pin a finite one.
+            FilledButton.tonal(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+              onPressed: addingBack ? null : onAddBack,
+              child: const Text('Add back'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class FriendsScreen extends StatefulWidget {
   const FriendsScreen({super.key});
 
@@ -127,6 +212,10 @@ class _FriendsScreenState extends State<FriendsScreen>
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _addedYou = const [];
   final Set<String> _addingBackUids = {};
 
+  /// Players this account chose not to be offered again under "Added you"
+  /// (kept on this device: [IgnoredAddersStore]).
+  final Set<String> _ignoredUids = {};
+
   @override
   void initState() {
     super.initState();
@@ -149,6 +238,7 @@ class _FriendsScreenState extends State<FriendsScreen>
         // Non-critical: the list simply doesn't appear.
       });
       unawaited(_loadInviteCode(uid));
+      unawaited(_loadIgnored(uid));
     }
     WidgetsBinding.instance.addObserver(this);
     ConnectivityService.instance.online.addListener(_onConnectivityChanged);
@@ -187,6 +277,15 @@ class _FriendsScreenState extends State<FriendsScreen>
   Future<void> _loadInviteCode(String uid) async {
     final code = await InviteService.myCode(uid);
     if (mounted && code != null) setState(() => _inviteCode = code);
+  }
+
+  Future<void> _loadIgnored(String uid) async {
+    final ignored = await IgnoredAddersStore.load(uid);
+    // Merge rather than replace, so an Ignore tapped before this finished
+    // isn't lost.
+    if (mounted && ignored.isNotEmpty) {
+      setState(() => _ignoredUids.addAll(ignored));
+    }
   }
 
   /// The add field takes an invite code or link (a mutual add, via the
@@ -397,15 +496,57 @@ class _FriendsScreenState extends State<FriendsScreen>
     }
   }
 
+  /// Stops offering [otherUid] under "Added you". Hidden at once, kept on
+  /// this device, with an Undo. Nothing is written to Firestore: they keep
+  /// this player on their own list.
+  Future<void> _ignore(String otherUid, String? displayName) async {
+    final uid = _currentUid;
+    if (uid == null) return;
+    setState(() => _ignoredUids.add(otherUid));
+    final messenger = ScaffoldMessenger.of(context);
+    await IgnoredAddersStore.ignore(uid, otherUid);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content:
+            Text("${_addedYouName(displayName)} won't be suggested again"),
+        // A snackbar with an action stays until dismissed by default; this
+        // one is only an undo window.
+        persist: false,
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            if (mounted) setState(() => _ignoredUids.remove(otherUid));
+            unawaited(IgnoredAddersStore.unignore(uid, otherUid));
+          },
+        ),
+      ));
+  }
+
+  Widget _addedYouTile(String otherUid, Object? name) {
+    final displayName = name is String ? name : null;
+    return AddedYouTile(
+      key: ValueKey(otherUid),
+      displayName: displayName,
+      addingBack: _addingBackUids.contains(otherUid),
+      onTap: () =>
+          Navigator.of(context).push(UserProfilePage.route(otherUid)),
+      onAddBack: () => _addBack(otherUid),
+      onIgnore: () => _ignore(otherUid, displayName),
+    );
+  }
+
   /// "Added you": players with this player on their list who aren't on
-  /// this player's yet, each with a one-tap add back. Empty when there are
-  /// none, so it costs nothing on screen.
+  /// this player's yet, each with a one-tap add back or an Ignore. Empty
+  /// when there are none, so it costs nothing on screen.
   Widget _addedYouSection(List<String> friends) {
-    final me = _currentUid;
-    final mine = friends.toSet();
-    final pending = _addedYou
-        .where((d) => d.id != me && !mine.contains(d.id))
-        .toList();
+    final byUid = {for (final d in _addedYou) d.id: d};
+    final pending = addedYouPending(
+      byUid.keys,
+      me: _currentUid,
+      friends: friends.toSet(),
+      ignored: _ignoredUids,
+    );
     if (pending.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     return Padding(
@@ -420,43 +561,8 @@ class _FriendsScreenState extends State<FriendsScreen>
                 style: theme.textTheme.titleSmall
                     ?.copyWith(fontWeight: FontWeight.bold)),
           ),
-          for (final doc in pending)
-            Card(
-              child: ListTile(
-                onTap: () =>
-                    Navigator.of(context).push(UserProfilePage.route(doc.id)),
-                leading: CircleAvatar(
-                  backgroundColor: postalGold,
-                  child: Text(
-                    initialsFor(
-                        (doc.data()['displayName'] as String?) ?? ''),
-                    style: const TextStyle(
-                      color: royalNavy,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-                title: Text(
-                  ((doc.data()['displayName'] as String?)?.trim().isNotEmpty ??
-                          false)
-                      ? (doc.data()['displayName'] as String).trim()
-                      : 'A player',
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: const Text('Has you as a friend'),
-                // The theme gives filled buttons an infinite minimum width
-                // (page-level CTAs); inside a ListTile that is an unbounded
-                // layout, so pin a finite one.
-                trailing: FilledButton.tonal(
-                  style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
-                  onPressed: _addingBackUids.contains(doc.id)
-                      ? null
-                      : () => _addBack(doc.id),
-                  child: const Text('Add back'),
-                ),
-              ),
-            ),
+          for (final otherUid in pending)
+            _addedYouTile(otherUid, byUid[otherUid]!.data()['displayName']),
           const SizedBox(height: AppSpacing.sm),
         ],
       ),
