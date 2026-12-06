@@ -40,6 +40,7 @@ import 'package:postbox_game/app_preferences.dart';
 import 'package:postbox_game/deep_links.dart';
 import 'package:postbox_game/monarch_info.dart';
 import 'package:postbox_game/remote_config_service.dart';
+import 'package:postbox_game/services/google_id_token_channel.dart';
 import 'package:postbox_game/services/home_widget_service.dart';
 import 'package:postbox_game/unpacked/unpacked_stats.dart';
 
@@ -455,6 +456,41 @@ void main() {
         expect(uri.queryParameters['source'], equals(expectedSource),
             reason: '$path should identify itself as source=$expectedSource '
                 'so the entry points stay distinguishable in analytics');
+      });
+    });
+  });
+
+  group('Google ID token channel stays in sync (Dart↔Kotlin)', () {
+    // The watch signs in through this channel. A name that drifts on either
+    // side fails only on the wrist (MissingPluginException), and a renamed
+    // error code turns a cancel into "Sign-in failed".
+    final kt = File('android/app/src/main/kotlin/com/code418/postbox_game/'
+            'GoogleIdTokenChannel.kt')
+        .readAsStringSync();
+    String ktConst(String name) =>
+        RegExp('const val $name = "([^"]+)"').firstMatch(kt)?.group(1) ??
+        '<$name not found>';
+
+    test('channel and method names match', () {
+      expect(ktConst('CHANNEL'), GoogleIdTokenChannel.name);
+      expect(ktConst('METHOD'), GoogleIdTokenChannel.method);
+      expect(ktConst('SIGN_OUT'), GoogleIdTokenChannel.signOutMethod);
+    });
+
+    test('Kotlin sends exactly the error codes Dart handles', () {
+      final body = RegExp(r'fun errorCode\([^)]*\)[^{]*\{([^}]*)\}')
+              .firstMatch(kt)
+              ?.group(1) ??
+          '';
+      final codes = RegExp(r'->\s*"([^"]+)"')
+          .allMatches(body)
+          .map((m) => m.group(1)!)
+          .toSet();
+      expect(codes, {
+        GoogleIdTokenChannel.canceled,
+        GoogleIdTokenChannel.interrupted,
+        GoogleIdTokenChannel.providerConfiguration,
+        'unknown',
       });
     });
   });

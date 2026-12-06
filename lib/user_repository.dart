@@ -4,10 +4,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:postbox_game/firebase_functions_eu.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:postbox_game/maintenance_guard.dart';
 import 'package:postbox_game/services/claim_outbox.dart';
 import 'package:postbox_game/services/crashlytics_helper.dart';
+import 'package:postbox_game/services/google_id_token_channel.dart';
 import 'package:postbox_game/validators.dart';
 
 /// The description prefix `google_sign_in_android` puts on a Credential
@@ -84,15 +86,21 @@ class UserRepository {
   /// a popup keeps both providers on one code path. Injectable for tests.
   final bool _isWeb;
 
+  /// The Wear OS app, which signs in with [signInWithGoogleOnWatch] and so
+  /// must also sign out of that Google account.
+  final bool _isWatch;
+
   UserRepository(
       {FirebaseAuth? firebaseAuth,
       GoogleSignIn? googleSignin,
       FirebaseFirestore? firestore,
-      bool? isWeb})
+      bool? isWeb,
+      bool isWatch = false})
       : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance,
         _googleSignIn = googleSignin ?? GoogleSignIn.instance,
         _firestore = firestore ?? FirebaseFirestore.instance,
-        _isWeb = isWeb ?? kIsWeb;
+        _isWeb = isWeb ?? kIsWeb,
+        _isWatch = isWatch;
 
   /// Signs in with a Firebase OAuth [provider] in a browser popup (web only).
   /// Returns null when the user closes the popup.
@@ -134,63 +142,80 @@ class UserRepository {
     return _firebaseSignInWithGoogle(googleUser);
   }
 
-  /// Google sign-in on the Wear OS watch.
+  /// Google sign-in on the Wear OS watch, which can't use google_sign_in or
+  /// any other Credential Manager request.
   ///
-  /// The watch cannot use [signInWithGoogle]: google_sign_in 7's
-  /// `authenticate()` always runs Credential Manager's "button flow"
-  /// (`GetSignInWithGoogleOption`), and on Wear OS that flow never finds a
-  /// credential. It fails with "No credential available" even when the watch
-  /// has a Google account. Crashlytics issue 5bca9fbc had every event on a
-  /// watch and none on a phone, so watch sign-in was broken from the May 2026
-  /// move off google_sign_in 6 (the legacy API, which works on Wear) until
-  /// this method.
+  /// - google_sign_in's `authenticate()` always runs Credential Manager's
+  ///   "button flow" (`GetSignInWithGoogleOption`), which never finds a
+  ///   credential on Wear OS. Crashlytics issue 5bca9fbc had every event on a
+  ///   watch, so watch sign-in was broken from the May 2026 move off
+  ///   google_sign_in 6.
+  /// - Its `attemptLightweightAuthentication()` first asks only for accounts
+  ///   that already used the app. A watch then shows a player new to the app
+  ///   an empty "Choose a sign in" picker, and leaving it is a cancellation.
+  /// - Asking for every account doesn't help: on a Wear OS 5 emulator with
+  ///   Play services 26.46.33, tapping Continue crashed Play services for
+  ///   every account and option tried (December 2026).
   ///
-  /// `attemptLightweightAuthentication()` sends `GetGoogleIdOption`, the type
-  /// Google's own Wear OS Credential Manager samples use: authorised accounts
-  /// with auto-select first, then the full account sheet. It resolves to null
-  /// when the watch has nothing to offer, which here means no usable Google
-  /// account, and that is thrown as the same "No credential available"
-  /// failure [isNoGoogleAccountOnDevice] recognises. `reportAllExceptions`
-  /// makes a dismissed sheet throw `canceled` instead of resolving to null, so
-  /// backing out is never mistaken for a missing account.
+  /// So the watch uses the legacy Google Sign-In API ([GoogleIdTokenChannel]),
+  /// which opens the watch's own account picker. Every way out is recorded
+  /// once per session, backing out included, so a sign-in that strands
+  /// players shows up in Crashlytics as a run of `google_sign_in_wear:canceled`.
   Future<User?> signInWithGoogleOnWatch() async {
-    final GoogleSignInAccount? googleUser;
+    final String? idToken;
     try {
-      googleUser = await (_googleSignIn.attemptLightweightAuthentication(
-              reportAllExceptions: true) ??
-          Future<GoogleSignInAccount?>.value());
-    } on GoogleSignInException catch (e) {
-      if (e.code == GoogleSignInExceptionCode.canceled ||
-          e.code == GoogleSignInExceptionCode.interrupted) {
+      idToken = await GoogleIdTokenChannel.requestIdToken();
+    } on PlatformException catch (e) {
+      final failure = _watchSignInFailure(e);
+      _recordWatchSignIn(e.code, failure);
+      if (e.code == GoogleIdTokenChannel.canceled ||
+          e.code == GoogleIdTokenChannel.interrupted) {
         return null;
       }
-      CrashlyticsHelper.recordHandled(e, StackTrace.current,
-          reason: 'google_sign_in_wear:${e.code}',
-          dedupeKey: 'google_sign_in_wear:${e.code}');
-      rethrow;
+      throw failure;
     }
-    if (googleUser == null) {
-      const noAccount = GoogleSignInException(
+    if (idToken == null || idToken.isEmpty) {
+      const missing = GoogleSignInException(
         code: GoogleSignInExceptionCode.unknownError,
-        description:
-            '$kNoGoogleCredentialPrefix: no Google account offered on this watch',
+        description: 'Google Sign-In returned no ID token',
       );
-      // Recorded (once per session) so production shows whether real watches
-      // still land here now that the button flow is gone.
-      CrashlyticsHelper.recordHandled(noAccount, StackTrace.current,
-          reason: 'google_sign_in_wear:no_credential',
-          dedupeKey: 'google_sign_in_wear:no_credential');
-      throw noAccount;
+      _recordWatchSignIn('missing_token', missing);
+      throw missing;
     }
-    return _firebaseSignInWithGoogle(googleUser);
+    return _firebaseSignInWithIdToken(idToken);
   }
 
+  /// The failure the login UI understands for a failed watch request. There
+  /// is no "no Google account" case: on a watch without one, Google Sign-In
+  /// opens Wear's own add-account screen instead of failing.
+  static GoogleSignInException _watchSignInFailure(PlatformException e) =>
+      switch (e.code) {
+        GoogleIdTokenChannel.canceled => const GoogleSignInException(
+            code: GoogleSignInExceptionCode.canceled),
+        GoogleIdTokenChannel.interrupted => const GoogleSignInException(
+            code: GoogleSignInExceptionCode.interrupted),
+        GoogleIdTokenChannel.providerConfiguration => GoogleSignInException(
+            code: GoogleSignInExceptionCode.providerConfigurationError,
+            description: e.message,
+          ),
+        _ => GoogleSignInException(
+            code: GoogleSignInExceptionCode.unknownError,
+            description: '${e.code}: ${e.message}',
+          ),
+      };
+
+  static void _recordWatchSignIn(String code, GoogleSignInException e) =>
+      CrashlyticsHelper.recordHandled(e, StackTrace.current,
+          reason: 'google_sign_in_wear:$code',
+          dedupeKey: 'google_sign_in_wear:$code');
+
   /// Exchanges a Google account's ID token for a Firebase sign-in.
-  Future<User?> _firebaseSignInWithGoogle(GoogleSignInAccount googleUser) async {
-    final GoogleSignInAuthentication googleAuth = googleUser.authentication;
-    final AuthCredential credential = GoogleAuthProvider.credential(
-      idToken: googleAuth.idToken,
-    );
+  Future<User?> _firebaseSignInWithGoogle(GoogleSignInAccount googleUser) =>
+      _firebaseSignInWithIdToken(googleUser.authentication.idToken);
+
+  Future<User?> _firebaseSignInWithIdToken(String? idToken) async {
+    final AuthCredential credential =
+        GoogleAuthProvider.credential(idToken: idToken);
     final userCredential = await _firebaseAuth.signInWithCredential(credential);
     // The onUserCreated Cloud Function creates the Firestore profile
     // (displayName, createdAt) when a new Auth user is first created.
@@ -447,7 +472,21 @@ class UserRepository {
     await Future.wait([
       _firebaseAuth.signOut(),
       _googleSignIn.signOut(),
+      if (_isWatch) _signOutOfWatchGoogleAccount(),
     ]);
+  }
+
+  /// Best-effort, and bounded: on a Wear OS emulator Google Sign-In's
+  /// sign-out once never answered, and that must not keep a player signed in.
+  Future<void> _signOutOfWatchGoogleAccount() async {
+    try {
+      await GoogleIdTokenChannel.signOut()
+          .timeout(const Duration(seconds: 5));
+    } catch (e, stack) {
+      CrashlyticsHelper.recordHandled(e, stack,
+          reason: 'google_sign_in_wear:sign_out_failed',
+          dedupeKey: 'google_sign_in_wear:sign_out_failed');
+    }
   }
 
   Future<bool> isSignedIn() async {
