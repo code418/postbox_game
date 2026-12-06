@@ -6567,6 +6567,39 @@ describe("Unpacked: pure helpers", () => {
     });
   });
 
+  describe("monarchKeyFor", () => {
+    it("keeps every known cypher", () => {
+      for (const m of KNOWN_MONARCHS) assert.strictEqual(unpacked.monarchKeyFor(m), m);
+    });
+    it("counts plain, raw OSM and malformed values as NONE", () => {
+      for (const m of [undefined, null, "", "no", "none", "eiir", "VR;GR", 7]) {
+        assert.strictEqual(unpacked.monarchKeyFor(m), "NONE", String(m));
+      }
+    });
+  });
+
+  describe("displayReference", () => {
+    it("leaves a single reference alone, tidying its spaces", () => {
+      assert.strictEqual(unpacked.displayReference("BS5 207"), "BS5 207");
+      assert.strictEqual(unpacked.displayReference("  M4  361D "), "M4 361D");
+    });
+    it("says a shared postcode district once", () => {
+      assert.strictEqual(unpacked.displayReference("BS37 1022;BS37 1023"), "BS37 1022 & 1023");
+      assert.strictEqual(unpacked.displayReference("W1K 54; W1K 254"), "W1K 54 & 254");
+      assert.strictEqual(unpacked.displayReference("LS2 1;LS2 2;LS2 3"), "LS2 1, 2 & 3");
+    });
+    it("keeps whole references when the districts differ", () => {
+      assert.strictEqual(unpacked.displayReference("M4 1;M5 2"), "M4 1 & M5 2");
+      assert.strictEqual(unpacked.displayReference("A;B"), "A & B");
+    });
+    it("drops empty parts and repeats", () => {
+      assert.strictEqual(unpacked.displayReference("BS1 1;;BS1 1;"), "BS1 1");
+      assert.strictEqual(unpacked.displayReference(";"), null);
+      assert.strictEqual(unpacked.displayReference(""), null);
+      assert.strictEqual(unpacked.displayReference(undefined), null);
+    });
+  });
+
   describe("isoWeekday", () => {
     it("numbers Monday 1 through Sunday 7", () => {
       assert.strictEqual(unpacked.isoWeekday("2026-11-30"), 1); // Monday
@@ -6658,6 +6691,32 @@ describe("Unpacked: pure helpers", () => {
     });
     it("treats a malformed friends field as none", () => {
       assert.deepStrictEqual(unpacked.friendAwardsFor("me", null, stats), []);
+    });
+  });
+
+  describe("awardFieldFor", () => {
+    const st = (daysActive: number, uniquePostboxes: number) => ({ daysActive, uniquePostboxes });
+    const stats = new Map([
+      ["mike", st(146, 405)], ["jim", st(129, 285)], ["doc", st(104, 216)], ["rich", st(81, 204)],
+      ["me", st(13, 16)], ["idle", st(0, 0)],
+    ]);
+    it("judges the namesake against everyone, though he has no friends", () => {
+      assert.deepStrictEqual(unpacked.awardFieldFor("mike", [], stats, "mike"), [
+        { uid: "jim", daysActive: 129, uniquePostboxes: 285 },
+        { uid: "doc", daysActive: 104, uniquePostboxes: 216 },
+        { uid: "rich", daysActive: 81, uniquePostboxes: 204 },
+      ]);
+      assert.deepStrictEqual(unpacked.awardFieldFor("mike", undefined, stats, "mike").length, 3);
+    });
+    it("keeps everyone else to their friends", () => {
+      assert.deepStrictEqual(unpacked.awardFieldFor("me", ["rich"], stats, "mike"),
+        [{ uid: "rich", daysActive: 81, uniquePostboxes: 204 }]);
+      assert.deepStrictEqual(unpacked.awardFieldFor("me", [], stats, "mike"), []);
+    });
+    it("names the real namesake by default", () => {
+      const field = unpacked.awardFieldFor(unpacked.AWARD_NAMESAKE_UID, [],
+        new Map([[unpacked.AWARD_NAMESAKE_UID, st(1, 1)], ["jim", st(2, 2)]]));
+      assert.deepStrictEqual(field, [{ uid: "jim", daysActive: 2, uniquePostboxes: 2 }]);
     });
   });
 
@@ -6780,6 +6839,32 @@ describe("Unpacked: pure helpers", () => {
       assert.deepStrictEqual(s.friendStreaks, []);
       assert.deepStrictEqual(s.friendAwards, []);
       assert.deepStrictEqual(s.topScorerDays, { friends: 0, everyone: 0 });
+    });
+
+    it("counts an unrecognised cypher (an old import's raw \"no\") as a plain box", () => {
+      const acc = new unpacked.UnpackedAccumulator("u1", 2026);
+      acc.add(claim("2026-04-24", "x", 2, "no"));
+      acc.add(claim("2026-04-25", "x", 2, "no"));
+      acc.add(claim("2026-04-26", "y", 2, "EIIR"));
+      acc.add(claim("2026-04-27", "z", 2, ""));
+      const s = unpacked.finalizeUnpacked(acc, new Map())!;
+      assert.deepStrictEqual(s.monarchCounts, { NONE: 3, EIIR: 1 });
+      // The earliest 2-point claim is the "no" box: a plain find, not a "no" one.
+      assert.strictEqual(s.rarestFind.postboxId, "x");
+      assert.strictEqual(s.rarestFind.monarch, null);
+      assert.strictEqual(s.favouritePostboxes[0].monarch, null);
+    });
+
+    it("tidies OSM multi-references on the favourite and rarest boxes", () => {
+      const acc = new unpacked.UnpackedAccumulator("u1", 2026);
+      acc.add(claim("2026-05-01", "a", 7, "VR"));
+      acc.add(claim("2026-05-02", "a", 7, "VR"));
+      const meta = new Map<string, unpacked.PostboxMeta>([
+        ["a", { county: "Avon", reference: "BS37 1022;BS37 1023" }],
+      ]);
+      const s = unpacked.finalizeUnpacked(acc, meta)!;
+      assert.strictEqual(s.rarestFind.reference, "BS37 1022 & 1023");
+      assert.strictEqual(s.favouritePostboxes[0].reference, "BS37 1022 & 1023");
     });
 
     it("ranks favourite postboxes by days claimed, then rarity, keeping at most three", () => {
@@ -7085,6 +7170,27 @@ describe("Unpacked: buildUnpackedSnapshots (mock Firestore)", () => {
     assert.strictEqual(h.countiesCovered, 1);
     assert.strictEqual(h.daysWithClaims, 2, "the deleted user's claim isn't counted");
     assert.strictEqual(h.daysSoFar, 335);
+  });
+
+  it("gives the award's namesake a podium of the whole game's top hunters", async () => {
+    const mike = unpacked.AWARD_NAMESAKE_UID;
+    const { db, writes } = makeDb(
+      [
+        { id: "m1", userid: mike, dailyDate: "2026-04-01", points: 2, postboxes: "/postbox/p1" },
+        { id: "m2", userid: mike, dailyDate: "2026-04-02", points: 2, postboxes: "/postbox/p1" },
+        { id: "a1", userid: "alice", dailyDate: "2026-04-01", points: 2, postboxes: "/postbox/p2" },
+      ],
+      {},
+      { [mike]: { friends: [] }, alice: { friends: [] } },
+    );
+    await buildUnpackedSnapshots(2026, db, "2026-12-01");
+    assert.deepStrictEqual(writes.get(`unpacked/2026/players/${mike}`)!.friendAwards,
+      [{ uid: "alice", daysActive: 1, uniquePostboxes: 1 }]);
+    // The app words his card for a field of everyone.
+    assert.strictEqual(writes.get(`unpacked/2026/players/${mike}`)!.awardField, "everyone");
+    // Everyone else is still judged among their friends only.
+    assert.deepStrictEqual(writes.get("unpacked/2026/players/alice")!.friendAwards, []);
+    assert.ok(!("awardField" in writes.get("unpacked/2026/players/alice")!));
   });
 
   it("lists other counties only where another player claimed too", async () => {
