@@ -57,6 +57,7 @@ function Profile({ uid, onOpenReport }: { uid: string; onOpenReport: (reportId: 
   return (
     <div className="player-profile">
       <div className="player-side">
+        <p><button type="button" className="quiet" onClick={p.reload} disabled={p.loading}>{p.loading ? "Refreshing" : "Refresh"}</button></p>
         <ReporterPanel ctx={d.reporter} loading={false} title="Player" />
         <section className="panel">
           <h2>Friends</h2>

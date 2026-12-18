@@ -164,3 +164,29 @@ export function nextCentre(current: CentreView, aerialAvailable: boolean): Centr
   if (current === "aerial") return "street";
   return "map";
 }
+
+/** Views that show a report (and so take report and decision commands). */
+const REPORT_VIEWS: ReadonlySet<View> = new Set(["queue", "history"]);
+/** Views with a search box for "/". */
+const SEARCH_VIEWS: ReadonlySet<View> = new Set(["history", "flags", "players", "postboxes"]);
+
+/**
+ * Whether `cmd` does anything in `view`. Commands that don't are left to the
+ * browser (no preventDefault), so arrow keys still scroll the other views and
+ * j/k don't move the queue's hidden selection.
+ */
+export function commandAppliesIn(cmd: Command, view: View): boolean {
+  switch (cmd.type) {
+    case "view":
+    case "goPrefix":
+    case "help":
+      return true;
+    case "focusSearch":
+      return SEARCH_VIEWS.has(view);
+    case "toggleBatch":
+    case "batchReject":
+      return view === "queue";
+    default:
+      return REPORT_VIEWS.has(view);
+  }
+}

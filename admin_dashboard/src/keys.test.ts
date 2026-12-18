@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keyToCommand, nextCentre, type KeyInput } from "./keys.ts";
+import { commandAppliesIn, keyToCommand, nextCentre, type KeyInput } from "./keys.ts";
 
 const k = (key: string, extra: Partial<KeyInput> = {}): KeyInput => ({
   key, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, inTextField: false, ...extra,
@@ -84,4 +84,21 @@ test("v cycles map, aerial and Street View, skipping aerial without a key", () =
 test("/ focuses the search box of the current view", () => {
   assert.deepEqual(keyToCommand(k("/"), "idle", false), { type: "focusSearch" });
   assert.equal(keyToCommand(k("/", { inTextField: true }), "idle", false), null, "typing a slash in a field is just a slash");
+});
+
+test("report commands only act in Queue and History; other views keep their keys", () => {
+  for (const view of ["osm", "flags", "players", "postboxes", "status"] as const) {
+    assert.equal(commandAppliesIn({ type: "next" }, view), false, `j in ${view}`);
+    assert.equal(commandAppliesIn({ type: "prev" }, view), false);
+    assert.equal(commandAppliesIn({ type: "stageAccept" }, view), false);
+    assert.equal(commandAppliesIn({ type: "centreView" }, view), false);
+    assert.equal(commandAppliesIn({ type: "view", view: "queue" }, view), true, "g shortcuts work everywhere");
+    assert.equal(commandAppliesIn({ type: "help" }, view), true);
+    assert.equal(commandAppliesIn({ type: "goPrefix" }, view), true);
+  }
+  assert.equal(commandAppliesIn({ type: "focusSearch" }, "flags"), true);
+  assert.equal(commandAppliesIn({ type: "focusSearch" }, "queue"), false, "the queue has no search box");
+  assert.equal(commandAppliesIn({ type: "next" }, "queue"), true);
+  assert.equal(commandAppliesIn({ type: "next" }, "history"), true);
+  assert.equal(commandAppliesIn({ type: "toggleBatch" }, "history"), false, "batching is queue-only");
 });

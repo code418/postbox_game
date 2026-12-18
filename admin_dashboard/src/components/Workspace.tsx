@@ -12,7 +12,7 @@ import { Photos } from "./Photos.tsx";
 import { DecisionPanel } from "./DecisionPanel.tsx";
 import { FlagsPanel, ImpactPanel, OutcomePanel, ReporterPanel } from "./Panels.tsx";
 import { CopyButton } from "./Chrome.tsx";
-import type { ReportCluster } from "../clusters.ts";
+import { duplicatesFor, type ReportCluster } from "../clusters.ts";
 
 export type { CentreView } from "../keys.ts";
 
@@ -39,8 +39,8 @@ interface Props {
   handle?: Ref<WorkspaceHandle>;
   /** The duplicate cluster this report is in (queue only). */
   cluster?: ReportCluster | null;
-  /** Ids still pending, so a cluster member decided elsewhere is left out. */
-  pendingIds?: ReadonlyArray<string>;
+  /** The pending queue, so a cluster member decided elsewhere is left out. */
+  pendingRows?: ReadonlyArray<ReportSummaryDto>;
   /** History: put a rejected report back in the queue. */
   onReopen?: (summary: ReportSummaryDto) => Promise<void>;
   /** A decision left half-made on this report earlier, and where to keep it. */
@@ -54,7 +54,7 @@ interface Props {
 
 const SEVERITY_ORDER = { high: 0, medium: 1, info: 2 } as const;
 
-export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingIds = [], onReopen, draft, onDraft, onOpenPlayer, onOpenPostbox }: Props) {
+export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingRows = [], onReopen, draft, onDraft, onOpenPlayer, onOpenPostbox }: Props) {
   const id = summary.id;
   const detail = useResource(`detail:${id}`, () => api.detail(id));
   const ctx = useResource(`context:${id}`, () => api.context(id));
@@ -65,10 +65,9 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const others = useMemo(
-    () => (cluster ? cluster.memberIds.filter((m) => m !== summary.id && pendingIds.includes(m)) : []),
-    [cluster, pendingIds, summary.id],
-  );
+  // Only reports within 30 m of this one: a chained cluster can reach a
+  // different box further along.
+  const others = useMemo(() => (cluster ? duplicatesFor(summary.id, cluster, pendingRows) : []), [cluster, pendingRows, summary.id]);
   // Several reports of one new box: rejecting the rest is the usual outcome.
   // Cypher reports on one box may suggest different cyphers, so that's opt-in.
   const [rejectOthers, setRejectOthers] = useState(cluster?.kind === "spot");
@@ -321,7 +320,7 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
             onChange={changeDecision}
             onConfirm={confirm}
             hint={writesBlocked ? "Maintenance mode is on, so reviews are paused." : hint}
-            duplicates={others.length > 0 && cluster ? { count: others.length, kind: cluster.kind, checked: rejectOthers, onChange: setRejectOthers } : null}
+            duplicates={others.length > 0 && cluster ? { ids: others, kind: cluster.kind, checked: rejectOthers, onChange: setRejectOthers } : null}
             busy={busy}
             error={error}
             noteRef={noteRef}

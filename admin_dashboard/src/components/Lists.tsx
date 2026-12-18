@@ -4,6 +4,9 @@ import { cypherName } from "../monarchs.ts";
 import { relativeTime } from "../format.ts";
 import { clusterOf, CLUSTER_RADIUS_M, type ReportCluster } from "../clusters.ts";
 
+/** Hover text for a cluster header. */
+const CLUSTER_HINT = `Each report is within ${CLUSTER_RADIUS_M} m of another in the group (a chain, so the ends can be further apart).`;
+
 export interface QueueFilters {
   type: "all" | "missing_postbox" | "wrong_cypher";
   photosOnly: boolean;
@@ -110,8 +113,8 @@ export function Queue({ rows, total, stats, selectedId, batch, clusters, hiddenI
           return (
             <Fragment key={r.id}>
               {head && c && (
-                <li className="cluster-head" aria-hidden="true">
-                  {c.memberIds.length} reports {c.kind === "spot" ? `within ${CLUSTER_RADIUS_M} m` : "on one box"}
+                <li className="cluster-head" aria-hidden="true" title={c.kind === "spot" ? CLUSTER_HINT : undefined}>
+                  {c.memberIds.length} reports {c.kind === "spot" ? "close together" : "on one box"}
                 </li>
               )}
               <Row

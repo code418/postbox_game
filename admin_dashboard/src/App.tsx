@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { QueueStatsDto, ReportSummaryDto, ReviewReportResult, SessionDto } from "../../functions/src/_reviewTypes";
 import { ApiError, api, fetchBlob, loadToken, saveFile } from "./api.ts";
 import { cached, invalidate, useLiveEvents, useResource } from "./hooks.ts";
-import { keyToCommand, nextCentre, type Command, type View } from "./keys.ts";
+import { commandAppliesIn, keyToCommand, nextCentre, type Command, type View } from "./keys.ts";
 import type { DecisionState } from "./decision.ts";
 import { cypherName } from "./monarchs.ts";
 import { signed } from "./format.ts";
@@ -122,6 +122,9 @@ function Dashboard({ session }: { session: SessionDto }) {
       liveTimer.current = null;
       loadPending();
       setReportsVersion((v) => v + 1);
+      // Someone else's decision can change these pages too.
+      invalidate("player:");
+      invalidate("postbox:");
     }, LIVE_DEBOUNCE_MS);
   });
 
@@ -150,6 +153,9 @@ function Dashboard({ session }: { session: SessionDto }) {
 
   const forgetReport = (id: string) => {
     drafts.current.delete(id);
+    // Player and postbox pages list reports and cyphers a decision changes.
+    invalidate("player:");
+    invalidate("postbox:");
     invalidate(`detail:${id}`);
     invalidate(`impact:${id}`);
     // Neighbouring reports list this one's status in their context.
@@ -325,6 +331,8 @@ function Dashboard({ session }: { session: SessionDto }) {
   };
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -346,7 +354,8 @@ function Dashboard({ session }: { session: SessionDto }) {
         workspace.current?.mode() ?? "idle",
         goPending,
       );
-      if (!cmd) return;
+      // Commands for another view stay with the browser (arrow keys scroll).
+      if (!cmd || !commandAppliesIn(cmd, viewRef.current)) return;
       e.preventDefault();
       dispatchRef.current(cmd);
     };
@@ -415,7 +424,7 @@ function Dashboard({ session }: { session: SessionDto }) {
               onCentre={setCentre}
               onDecided={(s, d, r, dup) => void onDecided(s, d, r, dup)}
               cluster={view === "queue" ? clusterOf(shown.id, clusters) : null}
-              pendingIds={pending?.map((r) => r.id) ?? []}
+              pendingRows={pending ?? []}
               onReopen={view === "history" ? reopen : undefined}
               draft={view === "queue" ? drafts.current.get(shown.id) : undefined}
               onDraft={view === "queue" ? (d) => drafts.current.set(shown.id, d) : undefined}

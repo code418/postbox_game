@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ReportSummaryDto } from "../../functions/src/_reviewTypes";
-import { clusterOf, findClusters, orderByCluster } from "./clusters.ts";
+import { clusterOf, duplicatesFor, findClusters, orderByCluster } from "./clusters.ts";
 
 const row = (id: string, over: Partial<ReportSummaryDto> = {}): ReportSummaryDto => ({
   id, type: "missing_postbox", status: "pending", createdAtMs: 1, reporterUid: "u", reporterName: null,
@@ -43,4 +43,19 @@ test("queue order keeps oldest first but pulls each cluster together", () => {
   assert.deepEqual(orderByCluster(rows, clusters).map((r) => r.id), ["a", "b", "lone"]);
   assert.equal(clusterOf("b", clusters)?.memberIds.length, 2);
   assert.equal(clusterOf("lone", clusters), null);
+});
+
+test("only reports within 30 m of the accepted one are offered as its duplicates", () => {
+  // a–b 22 m, b–c 22 m, a–c 44 m: one chained cluster.
+  const rows = [at("a", 0), at("b", 0.0002), at("c", 0.0004)];
+  const [cluster] = findClusters(rows);
+  assert.deepEqual(duplicatesFor("a", cluster, rows), ["b"], "c is 44 m from a: maybe another box");
+  assert.deepEqual(duplicatesFor("b", cluster, rows), ["a", "c"]);
+  assert.deepEqual(duplicatesFor("a", cluster, rows.filter((r) => r.id !== "b")), [], "only reports still in the queue");
+});
+
+test("every other report on the same box is a duplicate", () => {
+  const rows = [row("x", { type: "wrong_cypher", postboxId: "osm_1" }), row("y", { type: "wrong_cypher", postboxId: "osm_1" })];
+  const [cluster] = findClusters(rows);
+  assert.deepEqual(duplicatesFor("x", cluster, rows), ["y"]);
 });

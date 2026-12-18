@@ -70,3 +70,27 @@ export function orderByCluster(rows: ReadonlyArray<ReportSummaryDto>, clusters: 
   }
   return out;
 }
+
+/**
+ * The reports an accept of `reportId` may reject as its duplicates: the other
+ * members still in `rows` (the queue). For new boxes, only those within
+ * `radiusM` of this report itself. Clusters chain, so a member can sit 30 m+
+ * away and be a different box.
+ */
+export function duplicatesFor(
+  reportId: string,
+  cluster: ReportCluster,
+  rows: ReadonlyArray<ReportSummaryDto>,
+  radiusM = CLUSTER_RADIUS_M,
+): string[] {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const self = byId.get(reportId);
+  return cluster.memberIds.filter((id) => {
+    if (id === reportId) return false;
+    const other = byId.get(id);
+    if (!other) return false;
+    if (cluster.kind === "box") return true;
+    if (!self || self.lat === null || self.lng === null || other.lat === null || other.lng === null) return false;
+    return metresBetween({ lat: self.lat, lng: self.lng }, { lat: other.lat, lng: other.lng }) <= radiusM;
+  });
+}

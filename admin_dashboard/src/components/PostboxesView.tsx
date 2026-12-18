@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { CircleMarker, MapContainer, TileLayer } from "react-leaflet";
 import type { PostboxHitDto } from "../../../functions/src/_reviewTypes";
 import { api } from "../api.ts";
@@ -36,7 +37,9 @@ function Detail({ id, onOpenPlayer, onOpenReport }: { id: string; onOpenPlayer: 
           <code>{box.id}</code>
           <CopyButton text={box.id} label="postbox id" />
         </h1>
-        <p className="report-sub">{boxLine(box)}</p>
+        <p className="report-sub">
+          {boxLine(box)} <button type="button" className="link" onClick={r.reload} disabled={r.loading}>Refresh</button>
+        </p>
         {box.removedFromOsm && <p className="status-chip status-rejected">Pruned from OSM</p>}
         {box.source === "user_report" && <p className="status-chip status-accepted">Added from a report</p>}
       </header>
@@ -108,12 +111,14 @@ function Detail({ id, onOpenPlayer, onOpenReport }: { id: string; onOpenPlayer: 
 }
 
 function DataHealth({ onOpen }: { onOpen: (id: string) => void }) {
-  const h = useResource("data-health", () => api.dataHealth());
+  // Each "Check again" is a new key, so the server's 10-minute cache is skipped.
+  const [run, setRun] = useState(0);
+  const h = useResource(`data-health:${run}`, () => api.dataHealth(run > 0));
   return (
     <div className="data-health">
       <div className="view-head">
         <h1>Data health</h1>
-        <button type="button" className="quiet" onClick={h.reload} disabled={h.loading}>{h.loading ? "Checking" : "Check again"}</button>
+        <button type="button" className="quiet" onClick={() => setRun((n) => n + 1)} disabled={h.loading}>{h.loading ? "Checking" : "Check again"}</button>
         {h.data && <span className="muted small">As of {dateTime(h.data.generatedAtMs)} (cached for 10 minutes).</span>}
       </div>
       {h.error && <p className="error-line" role="alert">{h.error.message}</p>}
