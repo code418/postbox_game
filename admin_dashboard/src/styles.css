@@ -190,6 +190,8 @@ select { width: auto; }
 .plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .open-player { margin-left: 8px; font-size: 12px; }
 @media (max-width: 1180px) { .player-profile { grid-template-columns: 1fr; } }
+.map.map-small { height: 260px; }
+.list-tools .is-on { background: var(--ink); color: #fff; }
 .view-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 16px; }
 .status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .status-card h2 { margin-bottom: 8px; }

@@ -11,6 +11,7 @@ import { HistoryList, Queue, applyQueueFilters, type HistoryFilters, type QueueF
 import { OsmView } from "./components/OsmView.tsx";
 import { StatusView } from "./components/StatusView.tsx";
 import { PlayersView } from "./components/PlayersView.tsx";
+import { PostboxesView } from "./components/PostboxesView.tsx";
 import { BatchRejectDialog, HelpDialog, TopBar, Toasts, type Toast } from "./components/Chrome.tsx";
 import { createLatestGate, pruneBatch, summariseBatchResults } from "./queue.ts";
 import { clusterOf, findClusters, orderByCluster } from "./clusters.ts";
@@ -74,6 +75,8 @@ function Dashboard({ session }: { session: SessionDto }) {
   const [historySelected, setHistorySelected] = useState<string | null>(null);
   const [playerUid, setPlayerUid] = useState<string | null>(null);
   const [playerSearch, setPlayerSearch] = useState("");
+  const [postboxId, setPostboxId] = useState<string | null>(null);
+  const [postboxSearch, setPostboxSearch] = useState("");
   const workspace = useRef<WorkspaceHandle>(null);
   // Drops queue responses that started before a newer request or a decision.
   const [pendingGate] = useState(createLatestGate);
@@ -234,6 +237,10 @@ function Dashboard({ session }: { session: SessionDto }) {
     setPlayerUid(uid);
     setView("players");
   };
+  const openPostbox = (id: string) => {
+    setPostboxId(id);
+    setView("postboxes");
+  };
   /** A pending report opens in the queue (filters cleared so it shows); a
    *  reviewed one in History, searched by its id. */
   const openReport = (reportId: string, isPending: boolean) => {
@@ -360,6 +367,8 @@ function Dashboard({ session }: { session: SessionDto }) {
         <StatusView />
       ) : view === "players" ? (
         <PlayersView uid={playerUid} onUid={setPlayerUid} search={playerSearch} onSearch={setPlayerSearch} onOpenReport={openReport} />
+      ) : view === "postboxes" ? (
+        <PostboxesView id={postboxId} onId={setPostboxId} search={postboxSearch} onSearch={setPostboxSearch} onOpenPlayer={openPlayer} onOpenReport={openReport} />
       ) : (
         <div className="panes">
           {view === "queue" ? (
@@ -408,6 +417,7 @@ function Dashboard({ session }: { session: SessionDto }) {
               draft={view === "queue" ? drafts.current.get(shown.id) : undefined}
               onDraft={view === "queue" ? (d) => drafts.current.set(shown.id, d) : undefined}
               onOpenPlayer={openPlayer}
+              onOpenPostbox={openPostbox}
               handle={workspace}
             />
           ) : (

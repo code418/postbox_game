@@ -49,6 +49,7 @@ import type { PostboxDoc } from "../../types";
 import { ReportsStore } from "./reportsStore";
 import { statusRoutes } from "./routes/statusRoutes";
 import { playerRoutes } from "./routes/playerRoutes";
+import { postboxRoutes } from "./routes/postboxRoutes";
 import {
   formatHistoryCursor,
   historyOrder,
@@ -762,6 +763,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   routes.push(
     ...statusRoutes({ db, store, getConfig: getGameConfig, getClientTemplate: () => admin.remoteConfig().getTemplate() }),
     ...playerRoutes({ db, auth, store, summarise: summaries }),
+    ...postboxRoutes({ db, store, summarise: summaries }),
   );
 
   // ── static files ─────────────────────────────────────────────────────────

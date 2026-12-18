@@ -96,6 +96,41 @@ export interface PlayerProfileDto {
   reports: ReportSummaryDto[];
 }
 
+/** A postbox in the Postboxes view. */
+export interface PostboxHitDto {
+  id: string;
+  monarch: string | null;
+  reference: string | null;
+  county: string | null;
+  lat: number | null;
+  lng: number | null;
+  removedFromOsm: boolean;
+  /** "user_report" for a box added from an accepted report. */
+  source: string | null;
+}
+
+/** GET /api/postboxes/:id. */
+export interface PostboxDetailDto {
+  box: PostboxHitDto & { overpassId: number | null; correctedBy: string | null; correctedAtMs: number | null; reportId: string | null };
+  claims: {
+    total: number;
+    truncated: boolean;
+    /** The latest claimants, newest first. */
+    recent: Array<{ uid: string; displayName: string | null; dailyDate: string | null; points: number | null }>;
+  };
+  /** Problem reports about this box (or, for a manual box, the one that added it). */
+  reports: ReportSummaryDto[];
+}
+
+/** GET /api/data-health. */
+export interface DataHealthDto {
+  generatedAtMs: number;
+  unknownCypherBoxes: { rows: PostboxHitDto[]; truncated: boolean };
+  unknownCypherClaims: { count: number; truncated: boolean; values: Record<string, number> };
+  manualNowInOsm: Array<{ manual: PostboxHitDto; osmId: string; distanceM: number }>;
+  prunedButClaimed: Array<{ box: PostboxHitDto; claims: number; lastDailyDate: string | null }>;
+}
+
 /** GET /api/status: the dashboard's Status view (all read-only). */
 export interface OpsStatusDto {
   generatedAtMs: number;

@@ -17,6 +17,7 @@ export function TopBar({ session, view, onView, pendingCount, live, onHelp }: {
     ["history", "History", ""],
     ["osm", "OSM edits", ""],
     ["players", "Players", ""],
+    ["postboxes", "Postboxes", ""],
     ["status", "Status", ""],
   ];
   return (

@@ -48,11 +48,13 @@ interface Props {
   onDraft?: (d: DecisionState) => void;
   /** Opens a player in the Players view. */
   onOpenPlayer?: (uid: string) => void;
+  /** Opens a postbox in the Postboxes view. */
+  onOpenPostbox?: (id: string) => void;
 }
 
 const SEVERITY_ORDER = { high: 0, medium: 1, info: 2 } as const;
 
-export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingIds = [], onReopen, draft, onDraft, onOpenPlayer }: Props) {
+export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingIds = [], onReopen, draft, onDraft, onOpenPlayer, onOpenPostbox }: Props) {
   const id = summary.id;
   const detail = useResource(`detail:${id}`, () => api.detail(id));
   const ctx = useResource(`context:${id}`, () => api.context(id));
@@ -198,6 +200,9 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
           <h1>
             {summary.type === "missing_postbox" ? "Missing postbox" : <>Cypher on <code>{summary.postboxId}</code></>}
             {summary.postboxId && <CopyButton text={summary.postboxId} label="postbox id" />}
+            {summary.postboxId && onOpenPostbox && (
+              <button type="button" className="link open-player" onClick={() => onOpenPostbox(summary.postboxId as string)}>Open postbox</button>
+            )}
           </h1>
           <p className="report-sub">
             Reported {relativeTime(summary.createdAtMs)} by {summary.reporterName ?? "a player with no display name"}

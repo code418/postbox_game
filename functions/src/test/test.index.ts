@@ -8192,6 +8192,7 @@ import {
 } from "../_imagery";
 import { loadOpsStatus } from "../_opsStatus";
 import { buildPlayerProfile, searchPlayers } from "../_playerContext";
+import { lookupPostboxes, postboxDetail, runDataHealth } from "../_dataHealth";
 import { ReportsStore, type StoreEvent } from "../scripts/review_dashboard/reportsStore";
 import {
   toSummary,
@@ -8636,6 +8637,60 @@ describe("_playerContext (review dashboard Players view)", () => {
     assert.strictEqual(p.friendsCount, null);
     assert.strictEqual(p.reporter.account, null);
     assert.deepStrictEqual(p.claims, []);
+  });
+});
+
+describe("_dataHealth (review dashboard Postboxes view)", () => {
+  const T = (ms: number) => admin.firestore.Timestamp.fromMillis(ms);
+  const fixture = () => makeFakeDb({
+    postbox: {
+      osm_1: boxAt(51.5, -0.12, { monarch: "VR", reference: "SW1A 1AA", county: "Greater London", overpass_id: 1 }),
+      osm_2: boxAt(51.6, -0.12, { monarch: "no", reference: "N1 2" }),
+      osm_3: boxAt(52.0, -1.0, { monarch: "EIIR", removedFromOsm: true, removedFromOsmAt: T(1) }),
+      // ~11 m from osm_1: a box added from a report that OSM now has too.
+      manual_r9: boxAt(51.5001, -0.12, { source: "user_report", reportId: "r9", monarch: "VR" }),
+      manual_r8: boxAt(53.0, -2.0, { source: "user_report", reportId: "r8" }),
+    },
+    claims: {
+      c1: { userid: "u1", postboxes: "/postbox/osm_1", dailyDate: "2026-12-10", points: 7, monarch: "VR" },
+      c2: { userid: "u2", postboxes: "/postbox/osm_1", dailyDate: "2026-12-12", points: 7, monarch: "VR" },
+      c3: { userid: "u1", postboxes: "/postbox/osm_3", dailyDate: "2026-12-15", points: 2, monarch: "EIIR" },
+      c4: { userid: "u1", postboxes: "/postbox/osm_3", dailyDate: "2026-10-01", points: 2, monarch: "EIIR" },
+      c5: { userid: "u3", postboxes: "/postbox/osm_2", dailyDate: "2026-12-01", points: 2, monarch: "no" },
+    },
+  });
+  const now = Date.UTC(2026, 11, 18, 12);
+
+  it("looks a box up by doc id, OSM node id or reference", async () => {
+    const { db } = fixture();
+    assert.deepStrictEqual((await lookupPostboxes(db, "osm_1")).map((b) => b.id), ["osm_1"]);
+    assert.deepStrictEqual((await lookupPostboxes(db, "1")).map((b) => b.id), ["osm_1"], "a bare number is an OSM node id");
+    assert.deepStrictEqual((await lookupPostboxes(db, "sw1a  1aa")).map((b) => b.id), ["osm_1"], "references ignore case and extra spaces");
+    assert.deepStrictEqual((await lookupPostboxes(db, "manual_r9")).map((b) => b.id), ["manual_r9"]);
+    assert.deepStrictEqual(await lookupPostboxes(db, "nothing"), []);
+    const hit = (await lookupPostboxes(db, "osm_1"))[0];
+    assert.deepStrictEqual(hit, { id: "osm_1", monarch: "VR", reference: "SW1A 1AA", county: "Greater London", lat: 51.5, lng: -0.12, removedFromOsm: false, source: null });
+  });
+
+  it("a box's detail counts its claims, newest first", async () => {
+    const { db } = fixture();
+    const d = await postboxDetail(db, "osm_1");
+    assert.ok(d);
+    assert.strictEqual(d.box.overpassId, 1);
+    assert.strictEqual(d.claims.total, 2);
+    assert.deepStrictEqual(d.claims.recent.map((c) => [c.uid, c.dailyDate]), [["u2", "2026-12-12"], ["u1", "2026-12-10"]]);
+    assert.strictEqual(await postboxDetail(db, "missing"), null);
+  });
+
+  it("data health finds unknown cyphers, manual boxes OSM now has, and pruned boxes still being claimed", async () => {
+    const { db } = fixture();
+    const h = await runDataHealth(db, now);
+    assert.deepStrictEqual(h.unknownCypherBoxes.rows.map((b) => [b.id, b.monarch]), [["osm_2", "no"]]);
+    assert.deepStrictEqual(h.unknownCypherClaims, { count: 1, truncated: false, values: { no: 1 } });
+    assert.deepStrictEqual(h.manualNowInOsm.map((m) => [m.manual.id, m.osmId]), [["manual_r9", "osm_1"]]);
+    assert.ok(h.manualNowInOsm[0].distanceM > 5 && h.manualNowInOsm[0].distanceM < 20);
+    assert.deepStrictEqual(h.prunedButClaimed.map((p) => [p.box.id, p.claims, p.lastDailyDate]), [["osm_3", 1, "2026-12-15"]], "only claims in the last 30 days count");
+    assert.strictEqual(h.generatedAtMs, now);
   });
 });
 
