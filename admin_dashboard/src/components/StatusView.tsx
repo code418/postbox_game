@@ -59,10 +59,10 @@ export function StatusView() {
                   ? <>Through {s.unpacked.built.throughDate ? dayMonth(s.unpacked.built.throughDate) : "unknown"}, built {s.unpacked.built.generatedAtMs ? relativeTime(s.unpacked.built.generatedAtMs) : "at an unknown time"}: {s.unpacked.built.players ?? "?"} players, {s.unpacked.built.totalClaims ?? "?"} claims</>
                   : "Not built"}
               </dd>
-              <dt><code>unpacked_enabled</code></dt>
-              <dd><OnOff on={s.unpacked.enabledFlag} /> <span className="muted small">Shows the recap in the app.</span></dd>
-              <dt><code>unpacked_notify_enabled</code></dt>
-              <dd><OnOff on={s.unpacked.notifyFlag} /> <span className="muted small">Lets the 10:00 launch push go.</span></dd>
+              <dt>In the app</dt>
+              <dd><OnOff on={s.unpacked.enabledFlag} /> <code className="small">unpacked_enabled</code></dd>
+              <dt>Push</dt>
+              <dd><OnOff on={s.unpacked.notifyFlag} /> <code className="small">unpacked_notify_enabled</code> <span className="muted small">lets the 10:00 launch push go</span></dd>
               <dt>Launch push</dt>
               <dd>{s.unpacked.launchPushSent ? "Sent" : "Not sent"}</dd>
             </dl>
