@@ -2,7 +2,7 @@
 // whether "g" was just pressed) → command. The App wires commands to actions.
 
 export type DecisionMode = "idle" | "accept" | "reject";
-export type View = "queue" | "history" | "osm" | "players" | "postboxes" | "status";
+export type View = "queue" | "history" | "osm" | "flags" | "players" | "postboxes" | "status";
 
 export type Command =
   | { type: "next" }
@@ -64,6 +64,7 @@ export function keyToCommand(input: KeyInput, mode: DecisionMode, goPending: boo
     if (e.key === "s") return { type: "view", view: "status" };
     if (e.key === "p") return { type: "view", view: "players" };
     if (e.key === "b") return { type: "view", view: "postboxes" };
+    if (e.key === "f") return { type: "view", view: "flags" };
     return null;
   }
 
@@ -127,8 +128,8 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; keys: ReadonlyArray<[stri
       ["o", "Show live OSM post boxes on the map"],
       ["v", "Cycle the map, aerial imagery and Street View"],
       ["e", "Open this spot in the iD editor"],
-      ["g then q, h, o, p, b or s", "Queue, history, OSM edits, players, postboxes or status"],
-      ["/", "Search (History, Players, Postboxes)"],
+      ["g then q, h, o, f, p, b or s", "Queue, history, OSM edits, flags, players, postboxes or status"],
+      ["/", "Search (History, Flags, Players, Postboxes)"],
       ["?", "This list"],
     ],
   },

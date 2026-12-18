@@ -32,10 +32,14 @@ export class ReportsStore {
   private readonly names = new Map<string, { name: string | null; at: number }>();
   private unsubscribe: (() => void) | null = null;
   private stopped = false;
+  private retryTimer: NodeJS.Timeout | null = null;
   private readonly listeners = new Set<(e: StoreEvent) => void>();
   ready = false;
 
-  constructor(private readonly db: firestore.Firestore) {}
+  constructor(
+    private readonly db: firestore.Firestore,
+    private readonly resubscribeMs: number = RESUBSCRIBE_MS,
+  ) {}
 
   /** Calls `fn` on every change; returns the unsubscribe. */
   onChange(fn: (e: StoreEvent) => void): () => void {
@@ -66,6 +70,8 @@ export class ReportsStore {
     return new Promise((resolve, reject) => {
       let first = true;
       const subscribe = () => {
+        this.retryTimer = null;
+        if (this.stopped) return;
         let initial = true;
         this.unsubscribe = this.db.collection("reports").onSnapshot(
           (snap) => {
@@ -97,7 +103,7 @@ export class ReportsStore {
             }
             // A listener error is terminal for that listener: resubscribe.
             this.setReady(false);
-            if (!this.stopped) setTimeout(subscribe, RESUBSCRIBE_MS);
+            if (!this.stopped) this.retryTimer = setTimeout(subscribe, this.resubscribeMs);
           },
         );
       };
@@ -107,6 +113,9 @@ export class ReportsStore {
 
   stop(): void {
     this.stopped = true;
+    // A pending resubscribe would otherwise listen again after the stop.
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     this.unsubscribe?.();
   }
 

@@ -11,6 +11,7 @@ import type {
   PostboxDetailDto,
   PostboxHitDto,
   DataHealthDto,
+  FlagsResponseDto,
   PlayerProfileDto,
   QueueStatsDto,
   OsmBatchDto,
@@ -125,6 +126,7 @@ export const api = {
   postboxes: (q: string) => json<{ postboxes: PostboxHitDto[] }>("GET", `/api/postboxes?${new URLSearchParams({ q })}`),
   postbox: (id: string) => json<PostboxDetailDto>("GET", `/api/postboxes/${encodeURIComponent(id)}`),
   dataHealth: (refresh = false) => json<DataHealthDto>("GET", `/api/data-health${refresh ? "?refresh=1" : ""}`),
+  flags: () => json<FlagsResponseDto>("GET", "/api/flags"),
   imageryAttribution: (v: { zoom: number; north: number; south: number; east: number; west: number }) =>
     json<{ copyright: string }>("GET", `/api/imagery/attribution?${new URLSearchParams(Object.entries(v).map(([k, n]) => [k, String(n)]))}`),
   impact: (id: string, finalMonarch: string) => json<CypherImpactDto>("GET", `${r(id)}/impact?finalMonarch=${encodeURIComponent(finalMonarch)}`),

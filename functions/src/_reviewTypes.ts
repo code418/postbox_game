@@ -131,6 +131,54 @@ export interface DataHealthDto {
   prunedButClaimed: Array<{ box: PostboxHitDto; claims: number; lastDailyDate: string | null }>;
 }
 
+/** The tunable anti-cheat thresholds (functions/src/_abuseSignals.ts). */
+export interface FlagThresholdsDto {
+  /** impossible_travel fires at or above this speed (m/min). */
+  travelSpeedMPerMin: number;
+  /** out_of_window fires above this clock skew (ms). */
+  clockSkewMs: number;
+  /** coord_cluster fires at this many claims from one rounded spot. */
+  coordRepeatCount: number;
+  /** repeated_device fires at this many accounts on one device in 24 h. */
+  deviceAccountCount: number;
+}
+
+/** An anti-cheat flag (moderationFlags/{id}). */
+export interface FlagDto {
+  id: string;
+  uid: string | null;
+  claimId: string | null;
+  reasons: string[];
+  severity: string | null;
+  shadow: boolean;
+  signals: {
+    travelSpeedMPerMin: number | null;
+    clockSkewMs: number | null;
+    coordRepeatCount: number | null;
+    deviceAccountCount: number | null;
+    queuedForMs: number | null;
+    batchSpeedCv: number | null;
+  };
+  /** Where the claim was made, when recorded. */
+  lat: number | null;
+  lng: number | null;
+  createdAtMs: number | null;
+  reviewed: boolean;
+  reviewedBy: string | null;
+  action: string | null;
+  reviewNote: string | null;
+}
+
+/** GET /api/flags. */
+export interface FlagsResponseDto {
+  /** Newest first. */
+  flags: FlagDto[];
+  thresholds: FlagThresholdsDto;
+  /** Display names by uid. */
+  names: Record<string, string | null>;
+  listenerUp: boolean;
+}
+
 /** GET /api/status: the dashboard's Status view (all read-only). */
 export interface OpsStatusDto {
   generatedAtMs: number;

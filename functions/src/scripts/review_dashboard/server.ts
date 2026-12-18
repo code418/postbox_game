@@ -50,6 +50,8 @@ import { ReportsStore } from "./reportsStore";
 import { statusRoutes } from "./routes/statusRoutes";
 import { playerRoutes } from "./routes/playerRoutes";
 import { postboxRoutes } from "./routes/postboxRoutes";
+import { flagRoutes } from "./routes/flagRoutes";
+import { CollectionMirror } from "./collectionMirror";
 import {
   formatHistoryCursor,
   historyOrder,
@@ -760,10 +762,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   ];
 
   // Read-only admin views, each in routes/.
+  const flagsMirror = new CollectionMirror(db, "moderationFlags");
   routes.push(
     ...statusRoutes({ db, store, getConfig: getGameConfig, getClientTemplate: () => admin.remoteConfig().getTemplate() }),
     ...playerRoutes({ db, auth, store, summarise: summaries }),
     ...postboxRoutes({ db, store, summarise: summaries }),
+    ...flagRoutes({ flags: flagsMirror, store }),
   );
 
   // ── static files ─────────────────────────────────────────────────────────
@@ -879,6 +883,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     close: () =>
       new Promise<void>((resolve) => {
         store.stop();
+        flagsMirror.stop();
         if (reportsTimer !== null) clearTimeout(reportsTimer);
         for (const res of eventStreams) res.end();
         eventStreams.clear();

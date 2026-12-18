@@ -12,6 +12,7 @@ import { OsmView } from "./components/OsmView.tsx";
 import { StatusView } from "./components/StatusView.tsx";
 import { PlayersView } from "./components/PlayersView.tsx";
 import { PostboxesView } from "./components/PostboxesView.tsx";
+import { FlagsView } from "./components/FlagsView.tsx";
 import { BatchRejectDialog, HelpDialog, TopBar, Toasts, type Toast } from "./components/Chrome.tsx";
 import { createLatestGate, pruneBatch, summariseBatchResults } from "./queue.ts";
 import { clusterOf, findClusters, orderByCluster } from "./clusters.ts";
@@ -367,6 +368,8 @@ function Dashboard({ session }: { session: SessionDto }) {
         <StatusView />
       ) : view === "players" ? (
         <PlayersView uid={playerUid} onUid={setPlayerUid} search={playerSearch} onSearch={setPlayerSearch} onOpenReport={openReport} />
+      ) : view === "flags" ? (
+        <FlagsView onOpenPlayer={openPlayer} />
       ) : view === "postboxes" ? (
         <PostboxesView id={postboxId} onId={setPostboxId} search={postboxSearch} onSearch={setPostboxSearch} onOpenPlayer={openPlayer} onOpenReport={openReport} />
       ) : (

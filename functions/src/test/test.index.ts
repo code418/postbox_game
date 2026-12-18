@@ -8193,6 +8193,8 @@ import {
 import { loadOpsStatus } from "../_opsStatus";
 import { buildPlayerProfile, searchPlayers } from "../_playerContext";
 import { lookupPostboxes, postboxDetail, runDataHealth } from "../_dataHealth";
+import { ABUSE_THRESHOLDS, toFlagDto } from "../_flagsReview";
+import { CollectionMirror } from "../scripts/review_dashboard/collectionMirror";
 import { ReportsStore, type StoreEvent } from "../scripts/review_dashboard/reportsStore";
 import {
   toSummary,
@@ -8484,6 +8486,30 @@ describe("review dashboard live updates", () => {
     store.stop();
   });
 
+  it("doesn't listen again when stopped during the resubscribe backoff", async () => {
+    let subscriptions = 0;
+    let fail: ((e: Error) => void) | null = null;
+    let next: ((snap: unknown) => void) | null = null;
+    const db = {
+      collection: () => ({
+        onSnapshot: (n: (snap: unknown) => void, e: (err: Error) => void) => {
+          subscriptions++;
+          next = n;
+          fail = e;
+          return () => undefined;
+        },
+      }),
+    } as unknown as import("firebase-admin").firestore.Firestore;
+    const store = new ReportsStore(db, 20);
+    const started = store.start();
+    (next as unknown as (s: unknown) => void)({ docs: [], docChanges: () => [] });
+    await started;
+    (fail as unknown as (e: Error) => void)(new Error("dropped"));
+    store.stop();
+    await new Promise((r) => setTimeout(r, 60));
+    assert.strictEqual(subscriptions, 1);
+  });
+
   it("stops telling a listener once it unsubscribes", async () => {
     const f = fakeReportsDb();
     const store = new ReportsStore(f.db);
@@ -8691,6 +8717,67 @@ describe("_dataHealth (review dashboard Postboxes view)", () => {
     assert.ok(h.manualNowInOsm[0].distanceM > 5 && h.manualNowInOsm[0].distanceM < 20);
     assert.deepStrictEqual(h.prunedButClaimed.map((p) => [p.box.id, p.claims, p.lastDailyDate]), [["osm_3", 1, "2026-12-15"]], "only claims in the last 30 days count");
     assert.strictEqual(h.generatedAtMs, now);
+  });
+});
+
+describe("_flagsReview (review dashboard Flags view)", () => {
+  const T = (ms: number) => admin.firestore.Timestamp.fromMillis(ms);
+
+  it("maps a moderation flag to its wire form, tolerating missing fields", () => {
+    const f = toFlagDto("f1", {
+      uid: "u1", claimId: "c1", reasons: ["impossible_travel", 7], severity: "high", shadow: true,
+      signals: { travelSpeedMPerMin: 2400, clockSkewMs: 0, coordRepeatCount: 1, deviceAccountCount: 1, queuedForMs: 0, batchSpeedCv: 0 },
+      lat: 51.5, lng: -0.12, createdAt: T(5000), reviewed: true, reviewedBy: "a1", action: "warned", reviewNote: "ok",
+    });
+    assert.deepStrictEqual(f, {
+      id: "f1", uid: "u1", claimId: "c1", reasons: ["impossible_travel"], severity: "high", shadow: true,
+      signals: { travelSpeedMPerMin: 2400, clockSkewMs: 0, coordRepeatCount: 1, deviceAccountCount: 1, queuedForMs: 0, batchSpeedCv: 0 },
+      lat: 51.5, lng: -0.12, createdAtMs: 5000, reviewed: true, reviewedBy: "a1", action: "warned", reviewNote: "ok",
+    });
+    const bare = toFlagDto("f2", {});
+    assert.strictEqual(bare.uid, null);
+    assert.deepStrictEqual(bare.reasons, []);
+    assert.strictEqual(bare.signals.travelSpeedMPerMin, null);
+    assert.strictEqual(bare.reviewed, false);
+  });
+
+  it("publishes today's thresholds from _abuseSignals", () => {
+    assert.deepStrictEqual(ABUSE_THRESHOLDS, {
+      travelSpeedMPerMin: SHADOW_TRAVEL_FLAG_M_PER_MIN,
+      clockSkewMs: OUT_OF_WINDOW_MS,
+      coordRepeatCount: CLUSTER_MIN_REPEATS,
+      deviceAccountCount: REPEATED_DEVICE_MIN_ACCOUNTS,
+    });
+  });
+
+  it("mirrors a collection: rebuilds on the first snapshot, applies changes, reports health", async () => {
+    let next: ((snap: unknown) => void) | null = null;
+    let fail: ((e: Error) => void) | null = null;
+    let subscriptions = 0;
+    const db = {
+      collection: () => ({
+        onSnapshot: (n: (snap: unknown) => void, e: (err: Error) => void) => {
+          subscriptions++;
+          next = n;
+          fail = e;
+          return () => undefined;
+        },
+      }),
+    } as unknown as import("firebase-admin").firestore.Firestore;
+    const mirror = new CollectionMirror(db, "moderationFlags", 20);
+    const doc = (id: string, data: Record<string, unknown>) => ({ id, data: () => data });
+    const started = mirror.start();
+    (next as unknown as (s: unknown) => void)({ docs: [doc("f1", { uid: "u1" })], docChanges: () => [] });
+    await started;
+    assert.strictEqual(mirror.ready, true);
+    (next as unknown as (s: unknown) => void)({ docs: [], docChanges: () => [{ type: "added", doc: doc("f2", { uid: "u2" }) }, { type: "removed", doc: doc("f1", {}) }] });
+    assert.deepStrictEqual(mirror.all().map((d) => d.id), ["f2"]);
+    (fail as unknown as (e: Error) => void)(new Error("dropped"));
+    assert.strictEqual(mirror.ready, false);
+    // Stopped during the resubscribe backoff: it must not listen again.
+    mirror.stop();
+    await new Promise((r) => setTimeout(r, 60));
+    assert.strictEqual(subscriptions, 1);
   });
 });
 
