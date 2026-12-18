@@ -1,8 +1,9 @@
 // Data hooks: a keyed promise cache (so revisiting a report is instant and
 // the next report can be prefetched), and token-authenticated photo URLs.
 
-import { useCallback, useEffect, useState } from "react";
-import { fetchBlob } from "./api.ts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, api, fetchBlob } from "./api.ts";
+import { createSseParser, nextBackoffMs } from "./sse.ts";
 
 const cache = new Map<string, Promise<unknown>>();
 
@@ -99,4 +100,71 @@ export function usePhoto(path: string | null): { url?: string; error?: string } 
     };
   }, [path]);
   return state.path === path ? { url: state.url, error: state.error } : {};
+}
+
+// ── live updates ────────────────────────────────────────────────────────────
+
+/** connecting: first attempt; live: streaming; paused: the server's Firestore
+ *  listener is down, so its answers may be stale; offline: no stream, retrying. */
+export type LiveState = "connecting" | "live" | "paused" | "offline";
+
+/** Holds the /api/events stream open (reconnecting with backoff) and calls
+ *  `onReports` whenever the reports collection changes, including straight
+ *  after each (re)connect so nothing missed while away is lost. */
+export function useLiveEvents(onReports: () => void): LiveState {
+  const [state, setState] = useState<LiveState>("connecting");
+  const callback = useRef(onReports);
+  callback.current = onReports;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const t = window.setTimeout(resolve, ms);
+        signal.addEventListener("abort", () => {
+          window.clearTimeout(t);
+          resolve();
+        }, { once: true });
+      });
+
+    void (async () => {
+      let attempt = 0;
+      while (!signal.aborted) {
+        try {
+          const res = await api.events(signal);
+          const reader = res.body?.getReader();
+          if (!reader) throw new Error("No stream body");
+          const decoder = new TextDecoder();
+          const push = createSseParser((e) => {
+            attempt = 0;
+            if (e.event === "status") {
+              const ready = (JSON.parse(e.data) as { ready?: unknown }).ready === true;
+              setState(ready ? "live" : "paused");
+            } else if (e.event === "reports") {
+              callback.current();
+            }
+          });
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            push(decoder.decode(value, { stream: true }));
+          }
+        } catch (e) {
+          if (signal.aborted) return;
+          // A refused token means a restarted server: the session gate handles it.
+          if (e instanceof ApiError && e.status === 401) {
+            setState("offline");
+            return;
+          }
+        }
+        if (signal.aborted) return;
+        setState("offline");
+        await sleep(nextBackoffMs(attempt++));
+      }
+    })();
+    return () => controller.abort();
+  }, []);
+
+  return state;
 }

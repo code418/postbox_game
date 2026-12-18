@@ -77,3 +77,14 @@ test("confirm guards", () => {
   assert.equal(confirmBlocker(ctx({ flags: high, decision: { mode: "reject", cypher: { kind: "unsure" }, reference: "", note: "" } })), null, "duplicates never block a reject");
   assert.match(confirmBlocker(ctx({ decision: { mode: "reject", cypher: { kind: "unsure" }, reference: "", note: "x".repeat(281) } })) ?? "", /280/);
 });
+
+test("accepting the cypher the box already has needs Shift+Enter", () => {
+  const cypherReport = report({ type: "wrong_cypher", postboxId: "osm_1", currentMonarch: "EIIR" });
+  const same = { mode: "accept" as const, cypher: { kind: "key" as const, key: "EIIR" }, reference: "", note: "" };
+  assert.match(confirmBlocker(ctx({ report: cypherReport, decision: same, impactReady: true })) ?? "", /already .*Shift\+Enter/);
+  assert.equal(confirmBlocker(ctx({ report: cypherReport, decision: same, impactReady: true, override: true })), null);
+  const plainBox = report({ type: "wrong_cypher", postboxId: "osm_2", currentMonarch: null });
+  const plain = { mode: "accept" as const, cypher: { kind: "plain" as const }, reference: "", note: "" };
+  assert.match(confirmBlocker(ctx({ report: plainBox, decision: plain, impactReady: true })) ?? "", /already/);
+  assert.equal(confirmBlocker(ctx({ report: cypherReport, decision: { ...same, cypher: { kind: "key", key: "GR" } }, impactReady: true })), null);
+});

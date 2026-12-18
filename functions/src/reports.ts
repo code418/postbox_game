@@ -39,6 +39,13 @@ export const REJECT_PRESETS: ReadonlyArray<string> = [
 ];
 
 /** Limits the dashboard mirrors in its form (same values the validators use). */
+/** The note the review dashboard sends when it rejects the rest of a cluster
+ *  after accepting one: new-box reports at one spot, or cypher reports on one box. */
+export const DUPLICATE_REJECT_NOTES = {
+  spot: REJECT_PRESETS[0],
+  box: REJECT_PRESETS[4],
+} as const;
+
 export const REVIEW_LIMITS = { noteMax: NOTE_MAX, referenceMax: REFERENCE_MAX } as const;
 
 // ── input validation ────────────────────────────────────────────────────────
@@ -315,7 +322,17 @@ export async function performReview(
   if (decision === "reject") {
     const update: Record<string, unknown> = { status: "rejected", reviewedBy: adminUid, reviewedAt: now };
     if (reviewNote) update.reviewNote = reviewNote;
-    await reportRef.set(update, { merge: true });
+    // Re-check inside a transaction: another reviewer (the app, or a second
+    // dashboard) may have accepted it since the read above, and a blind merge
+    // would then mark an applied correction "rejected".
+    await db.runTransaction(async (tx) => {
+      const fresh = await tx.get(reportRef);
+      const status = (fresh.data() as { status?: string } | undefined)?.status;
+      if (status !== "pending") {
+        throw new functions.https.HttpsError("failed-precondition", `Report already ${status ?? "deleted"}`);
+      }
+      tx.set(reportRef, update, { merge: true });
+    });
     return { status: "rejected" };
   }
 

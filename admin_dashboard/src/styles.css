@@ -178,6 +178,10 @@ select { width: auto; }
 .row { display: flex; align-items: center; gap: 4px; padding-left: 10px; border-bottom: 1px solid var(--line); }
 .row.is-selected { background: var(--gold-wash); box-shadow: inset 4px 0 0 var(--gold); }
 .row.in-batch .row-title { text-decoration: line-through; text-decoration-color: var(--red); }
+.row.in-cluster { padding-left: 18px; box-shadow: inset 3px 0 0 var(--line-strong); }
+.row.in-cluster.is-selected { box-shadow: inset 4px 0 0 var(--gold); }
+.cluster-head { padding: 6px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--gold-ink); background: var(--gold-wash); border-bottom: 1px solid var(--line); }
+.dup-check { display: block; margin: 10px 0 4px; line-height: 1.4; }
 .row-main {
   display: flex;
   gap: 10px;

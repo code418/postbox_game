@@ -46,7 +46,7 @@ export class ApiError extends Error {
   }
 }
 
-async function raw(method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
+async function raw(method: "GET" | "POST", path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -54,8 +54,10 @@ async function raw(method: "GET" | "POST", path: string, body?: unknown): Promis
       headers: { "X-Review-Token": token ?? "", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
       credentials: "same-origin",
+      signal,
     });
-  } catch {
+  } catch (e) {
+    if (signal?.aborted) throw e;
     throw new ApiError(0, "offline", "Can't reach the review server. Is it still running?");
   }
   if (!res.ok) {
@@ -86,17 +88,20 @@ const r = (id: string) => `/api/reports/${encodeURIComponent(id)}`;
 export interface HistoryParams {
   status: "accepted" | "rejected" | "all";
   type: "missing_postbox" | "wrong_cypher" | "all";
-  before: number | null;
+  /** The opaque cursor the previous page returned. */
+  before: string | null;
   limit?: number;
 }
 
 export const api = {
   session: () => json<SessionDto>("GET", "/api/session"),
+  /** The live-update stream (server-sent events); read its body as text. */
+  events: (signal: AbortSignal) => raw("GET", "/api/events", undefined, signal),
   pending: () => json<{ reports: ReportSummaryDto[] }>("GET", "/api/reports?status=pending"),
   history: (p: HistoryParams) => {
     const q = new URLSearchParams({ status: p.status, type: p.type, limit: String(p.limit ?? 50) });
-    if (p.before !== null) q.set("before", String(p.before));
-    return json<{ reports: ReportSummaryDto[]; nextBefore: number | null }>("GET", `/api/reports/history?${q}`);
+    if (p.before !== null) q.set("before", p.before);
+    return json<{ reports: ReportSummaryDto[]; nextBefore: string | null }>("GET", `/api/reports/history?${q}`);
   },
   detail: (id: string) => json<ReportDetailDto>("GET", r(id)),
   context: (id: string) => json<ReportContextDto>("GET", `${r(id)}/context`),

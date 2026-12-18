@@ -59,3 +59,12 @@ test("letters", () => {
   assert.deepEqual(keyToCommand(k("?", { shiftKey: true }), "idle", false), { type: "help" });
   assert.equal(keyToCommand(k("z"), "idle", false), null);
 });
+
+test("Caps Lock doesn't change what a letter does", () => {
+  // Caps Lock on: the browser reports "J"/"R" with no Shift held.
+  assert.deepEqual(keyToCommand(k("J"), "idle", false), { type: "next" });
+  assert.deepEqual(keyToCommand(k("R"), "idle", false), { type: "stageReject" }, "not batch reject");
+  assert.deepEqual(keyToCommand(k("H"), "idle", true), { type: "view", view: "history" });
+  // Caps Lock plus Shift gives a lower-case key with Shift held: still batch reject.
+  assert.deepEqual(keyToCommand(k("r", { shiftKey: true }), "idle", false), { type: "batchReject" });
+});

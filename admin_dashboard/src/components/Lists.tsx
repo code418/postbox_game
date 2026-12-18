@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import type { ReportSummaryDto } from "../../../functions/src/_reviewTypes";
 import { cypherName } from "../monarchs.ts";
 import { relativeTime } from "../format.ts";
+import { clusterOf, CLUSTER_RADIUS_M, type ReportCluster } from "../clusters.ts";
 
 export interface QueueFilters {
   type: "all" | "missing_postbox" | "wrong_cypher";
@@ -23,20 +24,21 @@ function rowTitle(r: ReportSummaryDto): string {
   return `${cypherName(r.currentMonarch)} to ${to}`;
 }
 
-function Row({ r, selected, inBatch, onSelect, onToggleBatch, showOutcome }: {
+function Row({ r, selected, inBatch, onSelect, onToggleBatch, showOutcome, inCluster = false }: {
   r: ReportSummaryDto;
   selected: boolean;
   inBatch: boolean | null;
   onSelect: () => void;
   onToggleBatch?: () => void;
   showOutcome: boolean;
+  inCluster?: boolean;
 }) {
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
   return (
-    <li ref={ref} className={`row${selected ? " is-selected" : ""}${inBatch ? " in-batch" : ""}`}>
+    <li ref={ref} className={`row${selected ? " is-selected" : ""}${inBatch ? " in-batch" : ""}${inCluster ? " in-cluster" : ""}`}>
       {inBatch !== null && (
         <input type="checkbox" checked={inBatch} onChange={onToggleBatch} aria-label={`Add ${r.id} to the batch`} tabIndex={-1} />
       )}
@@ -57,11 +59,15 @@ function Row({ r, selected, inBatch, onSelect, onToggleBatch, showOutcome }: {
   );
 }
 
-export function Queue({ rows, total, selectedId, batch, filters, onFilters, onSelect, onToggleBatch, onBatchReject, onClearBatch, loading, error }: {
+export function Queue({ rows, total, selectedId, batch, clusters, hiddenInBatch, filters, onFilters, onSelect, onToggleBatch, onBatchReject, onClearBatch, loading, error }: {
   rows: ReadonlyArray<ReportSummaryDto>;
   total: number;
   selectedId: string | null;
   batch: ReadonlySet<string>;
+  /** Likely duplicates; rows arrive with each cluster's members together. */
+  clusters: ReadonlyArray<ReportCluster>;
+  /** Batched reports the current filters hide. */
+  hiddenInBatch: number;
   filters: QueueFilters;
   onFilters: (f: QueueFilters) => void;
   onSelect: (id: string) => void;
@@ -94,13 +100,36 @@ export function Queue({ rows, total, selectedId, batch, filters, onFilters, onSe
         <p className="empty">{total === 0 ? "Nothing to review. New reports appear here on their own." : "No reports match these filters."}</p>
       )}
       <ul className="rows">
-        {rows.map((r) => (
-          <Row key={r.id} r={r} selected={r.id === selectedId} inBatch={batch.has(r.id)} onSelect={() => onSelect(r.id)} onToggleBatch={() => onToggleBatch(r.id)} showOutcome={false} />
-        ))}
+        {rows.map((r, i) => {
+          const c = clusterOf(r.id, clusters);
+          // A header above the first visible member of each cluster.
+          const head = c !== null && (i === 0 || clusterOf(rows[i - 1].id, clusters) !== c);
+          return (
+            <Fragment key={r.id}>
+              {head && c && (
+                <li className="cluster-head" aria-hidden="true">
+                  {c.memberIds.length} reports {c.kind === "spot" ? `within ${CLUSTER_RADIUS_M} m` : "on one box"}
+                </li>
+              )}
+              <Row
+                r={r}
+                selected={r.id === selectedId}
+                inBatch={batch.has(r.id)}
+                onSelect={() => onSelect(r.id)}
+                onToggleBatch={() => onToggleBatch(r.id)}
+                showOutcome={false}
+                inCluster={c !== null}
+              />
+            </Fragment>
+          );
+        })}
       </ul>
       {batch.size > 0 && (
         <div className="batch-bar">
-          <span>{batch.size} in the batch</span>
+          <span>
+            {batch.size} in the batch
+            {hiddenInBatch > 0 && <span className="muted small"> ({hiddenInBatch} hidden by filters)</span>}
+          </span>
           <button type="button" className="danger" onClick={onBatchReject}>
             Reject {batch.size} <kbd>Shift+R</kbd>
           </button>

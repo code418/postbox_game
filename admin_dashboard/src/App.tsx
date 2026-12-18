@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReportSummaryDto, ReviewReportResult, SessionDto } from "../../functions/src/_reviewTypes";
 import { ApiError, api, fetchBlob, loadToken, saveFile } from "./api.ts";
-import { cached, invalidate, useResource } from "./hooks.ts";
+import { cached, invalidate, useLiveEvents, useResource } from "./hooks.ts";
 import { keyToCommand, type Command, type View } from "./keys.ts";
 import type { DecisionState } from "./decision.ts";
 import { cypherName } from "./monarchs.ts";
 import { signed } from "./format.ts";
-import { Workspace, type CentreView, type WorkspaceHandle } from "./components/Workspace.tsx";
+import { Workspace, type CentreView, type DuplicateRejection, type WorkspaceHandle } from "./components/Workspace.tsx";
 import { HistoryList, Queue, applyQueueFilters, type HistoryFilters, type QueueFilters } from "./components/Lists.tsx";
 import { OsmView } from "./components/OsmView.tsx";
 import { BatchRejectDialog, HelpDialog, TopBar, Toasts, type Toast } from "./components/Chrome.tsx";
+import { createLatestGate, pruneBatch, summariseBatchResults } from "./queue.ts";
+import { clusterOf, findClusters, orderByCluster } from "./clusters.ts";
 
-const POLL_MS = 30_000;
-const TOAST_MS = 9_000;
+// Live updates push queue changes; this slow poll is only a safety net.
+const SAFETY_POLL_MS = 120_000;
+const LIVE_DEBOUNCE_MS = 300;
 const GO_PREFIX_MS = 1_200;
 
 export function App() {
@@ -45,7 +48,7 @@ export function App() {
 
 interface HistoryState {
   rows: ReportSummaryDto[];
-  nextBefore: number | null;
+  nextBefore: string | null;
   loading: boolean;
   error: string | null;
 }
@@ -65,32 +68,55 @@ function Dashboard({ session }: { session: SessionDto }) {
   const [history, setHistory] = useState<HistoryState>({ rows: [], nextBefore: null, loading: false, error: null });
   const [historySelected, setHistorySelected] = useState<string | null>(null);
   const workspace = useRef<WorkspaceHandle>(null);
+  // Drops queue responses that started before a newer request or a decision.
+  const [pendingGate] = useState(createLatestGate);
   const goTimer = useRef<number | null>(null);
   const toastSeq = useRef(0);
 
   const toast = useCallback((t: Omit<Toast, "id">) => {
     const id = ++toastSeq.current;
     setToasts((ts) => [...ts.slice(-3), { ...t, id }]);
-    window.setTimeout(() => setToasts((ts) => ts.filter((x) => x.id !== id)), TOAST_MS);
   }, []);
 
   // ── pending queue ─────────────────────────────────────────────────────────
   const loadPending = useCallback(() => {
+    const token = pendingGate.begin();
     api.pending().then(
       (r) => {
+        if (!pendingGate.isCurrent(token)) return;
         setPending(r.reports);
         setPendingError(null);
+        // Reports decided elsewhere leave the batch too.
+        setBatch((b) => pruneBatch(b, r.reports.map((x) => x.id)) ?? b);
       },
-      (e: Error) => setPendingError(e.message),
+      (e: Error) => {
+        if (pendingGate.isCurrent(token)) setPendingError(e.message);
+      },
     );
-  }, []);
+  }, [pendingGate]);
   useEffect(() => {
     loadPending();
-    const t = window.setInterval(loadPending, POLL_MS);
+    const t = window.setInterval(loadPending, SAFETY_POLL_MS);
     return () => window.clearInterval(t);
   }, [loadPending]);
 
-  const visible = useMemo(() => (pending ? applyQueueFilters(pending, filters) : []), [pending, filters]);
+  // Live updates: a burst of changes becomes one reload. `reportsVersion`
+  // tells other views (OSM edits) to refresh too.
+  const [reportsVersion, setReportsVersion] = useState(0);
+  const liveTimer = useRef<number | null>(null);
+  const live = useLiveEvents(() => {
+    if (liveTimer.current !== null) return;
+    liveTimer.current = window.setTimeout(() => {
+      liveTimer.current = null;
+      loadPending();
+      setReportsVersion((v) => v + 1);
+    }, LIVE_DEBOUNCE_MS);
+  });
+
+  // Clusters come from the whole queue, so a duplicate hidden by a filter
+  // still counts; the visible list keeps each cluster together.
+  const clusters = useMemo(() => (pending ? findClusters(pending) : []), [pending]);
+  const visible = useMemo(() => (pending ? orderByCluster(applyQueueFilters(pending, filters), clusters) : []), [pending, filters, clusters]);
 
   // Keep a valid selection: the first visible report when the current one goes.
   useEffect(() => {
@@ -117,21 +143,44 @@ function Dashboard({ session }: { session: SessionDto }) {
     invalidate("context:");
   };
 
-  const onDecided = (summary: ReportSummaryDto, decision: DecisionState, result: ReviewReportResult) => {
-    const i = visible.findIndex((r) => r.id === summary.id);
-    const next = visible[i + 1] ?? visible[i - 1] ?? null;
-    setSelectedId(next?.id ?? null);
-    setPending((p) => p?.filter((r) => r.id !== summary.id) ?? p);
+  /** Takes rejected or accepted reports out of the queue and caches. */
+  const dropFromQueue = (ids: ReadonlyArray<string>) => {
+    pendingGate.bump();
+    setPending((p) => p?.filter((r) => !ids.includes(r.id)) ?? p);
     setBatch((b) => {
       const n = new Set(b);
-      n.delete(summary.id);
+      ids.forEach((id) => n.delete(id));
       return n;
     });
-    forgetReport(summary.id);
+    ids.forEach(forgetReport);
     setHistory((h) => ({ ...h, rows: [] }));
+  };
+
+  const onDecided = async (summary: ReportSummaryDto, decision: DecisionState, result: ReviewReportResult, duplicates: DuplicateRejection | null) => {
+    const leaving = new Set([summary.id, ...(duplicates?.ids ?? [])]);
+    const i = visible.findIndex((r) => r.id === summary.id);
+    const next = visible.slice(i + 1).find((r) => !leaving.has(r.id)) ?? visible.slice(0, Math.max(0, i)).reverse().find((r) => !leaving.has(r.id)) ?? null;
+    setSelectedId(next?.id ?? null);
+    dropFromQueue([summary.id]);
+
+    // The rest of the cluster, rejected only now that the accept succeeded.
+    let dupText = "";
+    let dupOk = true;
+    if (duplicates && duplicates.ids.length > 0) {
+      try {
+        const { results } = await api.batchReject(duplicates.ids, duplicates.note);
+        dropFromQueue(results.filter((r) => r.ok).map((r) => r.reportId));
+        const s = summariseBatchResults(results);
+        dupText = ` Duplicates: ${s.text.charAt(0).toLowerCase()}${s.text.slice(1)}`;
+        dupOk = s.ok;
+      } catch (e) {
+        dupText = ` Rejecting the duplicates failed: ${(e as Error).message}`;
+        dupOk = false;
+      }
+    }
 
     if (result.status === "rejected") {
-      toast({ text: "Report rejected.", tone: "ok" });
+      toast({ text: `Report rejected.${dupText}`, tone: dupOk ? "ok" : "error" });
     } else {
       const links: NonNullable<Toast["links"]> = [{ label: "Open in iD", href: result.osmEditUrl }];
       if (result.osmChangesetPath) {
@@ -146,7 +195,8 @@ function Dashboard({ session }: { session: SessionDto }) {
           (result.rescoredClaims === 0
             ? "No claims needed rescoring."
             : `${result.rescoredClaims} claims rescored, ${result.affectedUsers} players' totals changed (${signed(result.rescoreTotalDelta)} points).`);
-      toast({ text: result.osmChangesetPath ? text : `${text} No .osc was made, so build one under OSM edits.`, tone: "ok", links });
+      const osc = result.osmChangesetPath ? "" : " No .osc was made, so build one under OSM edits.";
+      toast({ text: `${text}${osc}${dupText}`, tone: dupOk ? "ok" : "error", links });
     }
     loadPending();
   };
@@ -154,21 +204,16 @@ function Dashboard({ session }: { session: SessionDto }) {
   const batchReject = async (note: string) => {
     const ids = [...batch];
     const { results } = await api.batchReject(ids, note);
-    const ok = results.filter((r) => r.ok).map((r) => r.reportId);
     const failed = results.filter((r) => !r.ok);
-    setPending((p) => p?.filter((r) => !ok.includes(r.id)) ?? p);
+    dropFromQueue(results.filter((r) => r.ok).map((r) => r.reportId));
     setBatch(new Set(failed.map((f) => f.reportId)));
-    ok.forEach(forgetReport);
-    setHistory((h) => ({ ...h, rows: [] }));
-    toast({
-      text: `Rejected ${ok.length} report${ok.length === 1 ? "" : "s"}.${failed.length ? ` ${failed.length} failed: ${failed[0].message}` : ""}`,
-      tone: failed.length ? "error" : "ok",
-    });
+    const summary = summariseBatchResults(results);
+    toast({ text: summary.text, tone: summary.ok ? "ok" : "error" });
     loadPending();
   };
 
   // ── history ───────────────────────────────────────────────────────────────
-  const loadHistory = useCallback((reset: boolean, before: number | null) => {
+  const loadHistory = useCallback((reset: boolean, before: string | null) => {
     setHistory((h) => ({ ...h, loading: true }));
     api.history({ ...historyFilters, before: reset ? null : before }).then(
       (r) => setHistory((h) => ({ rows: reset ? r.reports : [...h.rows, ...r.reports], nextBefore: r.nextBefore, loading: false, error: null })),
@@ -269,9 +314,9 @@ function Dashboard({ session }: { session: SessionDto }) {
 
   return (
     <div className="app">
-      <TopBar session={session} view={view} onView={setView} pendingCount={pending?.length ?? null} onHelp={() => setHelp(true)} />
+      <TopBar session={session} view={view} onView={setView} pendingCount={pending?.length ?? null} live={live} onHelp={() => setHelp(true)} />
       {view === "osm" ? (
-        <OsmView notify={(text) => toast({ text, tone: "ok" })} />
+        <OsmView notify={(text) => toast({ text, tone: "ok" })} reportsVersion={reportsVersion} />
       ) : (
         <div className="panes">
           {view === "queue" ? (
@@ -280,6 +325,8 @@ function Dashboard({ session }: { session: SessionDto }) {
               total={pending?.length ?? 0}
               selectedId={selectedId}
               batch={batch}
+              clusters={clusters}
+              hiddenInBatch={[...batch].filter((id) => !visible.some((r) => r.id === id)).length}
               filters={filters}
               onFilters={setFilters}
               onSelect={setSelectedId}
@@ -310,7 +357,9 @@ function Dashboard({ session }: { session: SessionDto }) {
               readOnly={view === "history"}
               centre={centre}
               onCentre={setCentre}
-              onDecided={onDecided}
+              onDecided={(s, d, r, dup) => void onDecided(s, d, r, dup)}
+              cluster={view === "queue" ? clusterOf(shown.id, clusters) : null}
+              pendingIds={pending?.map((r) => r.id) ?? []}
               handle={workspace}
             />
           ) : (

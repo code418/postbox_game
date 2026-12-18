@@ -4232,9 +4232,26 @@ describe("performReview (unit, mock Firestore)", () => {
   type Doc = Record<string, unknown>;
   type SetCall = { path: string; data: Doc; merge: boolean };
 
-  function makeReviewDb(initial: Record<string, Doc>) {
+  /** `afterFirstGet` runs once, straight after the first read of a path: it
+   *  stands in for another reviewer writing in between. */
+  function makeReviewDb(initial: Record<string, Doc>, afterFirstGet?: { path: string; run: (store: Map<string, Doc>) => void }) {
     const store = new Map<string, Doc>(Object.entries(initial));
     const sets: SetCall[] = [];
+    let raced = false;
+    const read = (path: string) => {
+      const d = store.get(path);
+      const snap = { exists: d !== undefined, data: () => d };
+      if (!raced && afterFirstGet?.path === path) {
+        raced = true;
+        afterFirstGet.run(store);
+      }
+      return snap;
+    };
+    const write = (path: string, data: Doc, opts?: { merge?: boolean }) => {
+      const merge = opts?.merge === true;
+      sets.push({ path, data, merge });
+      store.set(path, merge ? { ...(store.get(path) ?? {}), ...data } : data);
+    };
     const db = {
       collection: (c: string) => ({
         doc: (id: string) => {
@@ -4243,17 +4260,20 @@ describe("performReview (unit, mock Firestore)", () => {
             id,
             path,
             async get() {
-              const d = store.get(path);
-              return { exists: d !== undefined, data: () => d };
+              return read(path);
             },
             async set(data: Doc, opts?: { merge?: boolean }) {
-              const merge = opts?.merge === true;
-              sets.push({ path, data, merge });
-              store.set(path, merge ? { ...(store.get(path) ?? {}), ...data } : data);
+              write(path, data, opts);
             },
           };
         },
       }),
+      async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+        return fn({
+          get: async (ref: { path: string }) => read(ref.path),
+          set: (ref: { path: string }, data: Doc, opts?: { merge?: boolean }) => write(ref.path, data, opts),
+        });
+      },
     };
     return { db: db as unknown as import("firebase-admin").firestore.Firestore, sets, store };
   }
@@ -4293,6 +4313,18 @@ describe("performReview (unit, mock Firestore)", () => {
     assert.strictEqual(sets[0].data.reviewedBy, "admin1");
     assert.strictEqual(sets[0].data.reviewNote, "Duplicate");
     assert.strictEqual(saved.length, 0);
+  });
+
+  it("a reject never overwrites a report another reviewer accepted in the meantime", async () => {
+    const { db, sets, store } = makeReviewDb({ "reports/r1": { ...pendingMissing } }, {
+      path: "reports/r1",
+      run: (s) => s.set("reports/r1", { ...pendingMissing, status: "accepted", reviewedBy: "other" }),
+    });
+    const { bucket } = makeBucket();
+    assert.strictEqual(await code(performReview(db, bucket, "admin1", { reportId: "r1", decision: "reject" }, opts())), "failed-precondition");
+    assert.strictEqual(sets.length, 0);
+    assert.strictEqual(store.get("reports/r1")?.status, "accepted");
+    assert.strictEqual(store.get("reports/r1")?.reviewedBy, "other");
   });
 
   it("validates decision and reportId before reading anything", async () => {
@@ -7325,7 +7357,7 @@ import {
   type StoredReport,
 } from "../_reportContext";
 import { planOsmBatch, suggestedChangesetComment, type OsmBatchCandidate } from "../_osmBatch";
-import { REJECT_PRESETS, parseNote } from "../reports";
+import { DUPLICATE_REJECT_NOTES, REJECT_PRESETS, parseNote } from "../reports";
 import type { NearbyPostboxDto, OsmNearbyNodeDto } from "../_reviewTypes";
 
 /**
@@ -7972,6 +8004,11 @@ describe("REJECT_PRESETS", () => {
   });
   it("presets carry no em-dashes (house style for reporter-facing copy)", () => {
     for (const p of REJECT_PRESETS) assert.ok(!p.includes("—"), p);
+  });  it("the duplicate notes are presets that fit each kind of cluster", () => {
+    assert.ok(REJECT_PRESETS.includes(DUPLICATE_REJECT_NOTES.spot));
+    assert.ok(REJECT_PRESETS.includes(DUPLICATE_REJECT_NOTES.box));
+    assert.match(DUPLICATE_REJECT_NOTES.spot, /already on the map/);
+    assert.match(DUPLICATE_REJECT_NOTES.box, /already show this cypher/);
   });
 });
 
@@ -7990,8 +8027,18 @@ import {
   isAllowedPhotoType,
   PAGE_CSP,
 } from "../scripts/review_dashboard/_security";
-import { HttpError, toHttpError, matchRoute, requireId, requireIds, type Route } from "../scripts/review_dashboard/_http";
-import { toSummary, toDetail, pendingOrder, selectHistory, isOsmPending } from "../scripts/review_dashboard/_dto";
+import { HttpError, toHttpError, matchRoute, requireId, requireIds, formatSseEvent, type Route } from "../scripts/review_dashboard/_http";
+import { ReportsStore, type StoreEvent } from "../scripts/review_dashboard/reportsStore";
+import {
+  toSummary,
+  toDetail,
+  pendingOrder,
+  selectHistory,
+  isOsmPending,
+  formatHistoryCursor,
+  parseHistoryCursor,
+  type HistoryCursor,
+} from "../scripts/review_dashboard/_dto";
 import { parseDashboardArgs, chooseToken, mapsKeyFromEnv } from "../scripts/review_dashboard/main";
 import * as functionsV2 from "firebase-functions";
 
@@ -8153,19 +8200,117 @@ describe("review dashboard _dto", () => {
       rep("j1", { type: "missing_postbox", status: "rejected", reviewedAt: ts(10) }),
     ];
     assert.deepStrictEqual(all.filter((r) => r.data.status === "pending").sort(pendingOrder).map((r) => r.id), ["old", "new"]);
-    const p1 = selectHistory(all, { status: "all", type: "all", beforeMs: null, limit: 2 });
+    const p1 = selectHistory(all, { status: "all", type: "all", before: null, limit: 2 });
     assert.deepStrictEqual(p1.reports.map((r) => r.id), ["a1", "a2"]);
-    assert.strictEqual(p1.nextBefore, 20);
-    const p2 = selectHistory(all, { status: "all", type: "all", beforeMs: p1.nextBefore, limit: 2 });
+    assert.deepStrictEqual(p1.nextBefore, { ms: 20, id: "a2" });
+    const p2 = selectHistory(all, { status: "all", type: "all", before: p1.nextBefore, limit: 2 });
     assert.deepStrictEqual(p2.reports.map((r) => r.id), ["j1"]);
     assert.strictEqual(p2.nextBefore, null);
-    assert.deepStrictEqual(selectHistory(all, { status: "accepted", type: "wrong_cypher", beforeMs: null, limit: 9 }).reports.map((r) => r.id), ["a2"]);
+    assert.deepStrictEqual(selectHistory(all, { status: "accepted", type: "wrong_cypher", before: null, limit: 9 }).reports.map((r) => r.id), ["a2"]);
+  });
+  it("pages history without skipping reports reviewed in the same millisecond", () => {
+    // A batch reject stamps several reports within one millisecond.
+    const all = ["b1", "b2", "b3", "b4", "b5"].map((id) => rep(id, { type: "missing_postbox", status: "rejected", reviewedAt: ts(50) }));
+    const seen: string[] = [];
+    let before: HistoryCursor | null = null;
+    for (let page = 0; page < 5; page++) {
+      const p = selectHistory(all, { status: "all", type: "all", before, limit: 2 });
+      seen.push(...p.reports.map((r) => r.id));
+      before = p.nextBefore;
+      if (before === null) break;
+    }
+    assert.deepStrictEqual(seen, ["b1", "b2", "b3", "b4", "b5"]);
+  });
+  it("round-trips the history cursor through the query string", () => {
+    assert.strictEqual(formatHistoryCursor({ ms: 1700000000123, id: "abc" }), "1700000000123:abc");
+    assert.deepStrictEqual(parseHistoryCursor("1700000000123:abc"), { ms: 1700000000123, id: "abc" });
+    assert.deepStrictEqual(parseHistoryCursor("5:a:b"), { ms: 5, id: "a:b" }, "ids may contain a colon");
+    assert.strictEqual(parseHistoryCursor(null), null);
+    assert.strictEqual(parseHistoryCursor("12"), null, "the old bare-ms cursor is refused, not misread");
+    assert.strictEqual(parseHistoryCursor("x:abc"), null);
+    assert.strictEqual(parseHistoryCursor("5:"), null);
   });
   it("an accepted report is OSM-pending until uploaded or skipped", () => {
     assert.strictEqual(isOsmPending(rep("a", { status: "accepted" })), true);
     assert.strictEqual(isOsmPending(rep("a", { status: "accepted", osmUploadedAt: ts(1) })), false);
     assert.strictEqual(isOsmPending(rep("a", { status: "accepted", osmSkippedAt: ts(1) })), false);
     assert.strictEqual(isOsmPending(rep("a", { status: "rejected" })), false);
+  });
+});
+
+describe("review dashboard live updates", () => {
+  it("formats a server-sent event", () => {
+    assert.strictEqual(formatSseEvent("reports", { version: 3 }), 'event: reports\ndata: {"version":3}\n\n');
+    assert.strictEqual(formatSseEvent("status", { ready: false }), 'event: status\ndata: {"ready":false}\n\n');
+  });
+
+  /** A reports collection whose listener the test drives by hand. */
+  function fakeReportsDb() {
+    let next: ((snap: unknown) => void) | null = null;
+    let fail: ((e: Error) => void) | null = null;
+    let unsubscribed = 0;
+    const db = {
+      collection: () => ({
+        onSnapshot: (n: (snap: unknown) => void, e: (err: Error) => void) => {
+          next = n;
+          fail = e;
+          return () => { unsubscribed++; };
+        },
+      }),
+    };
+    const doc = (id: string, data: Record<string, unknown>) => ({ id, data: () => data });
+    return {
+      db: db as unknown as import("firebase-admin").firestore.Firestore,
+      first: (docs: Array<{ id: string; data: () => Record<string, unknown> }>) => next?.({ docs, docChanges: () => [] }),
+      change: (type: string, d: { id: string; data: () => Record<string, unknown> }) => next?.({ docs: [], docChanges: () => [{ type, doc: d }] }),
+      fail: (e: Error) => fail?.(e),
+      doc,
+      unsubscribed: () => unsubscribed,
+    };
+  }
+
+  it("tells listeners when the reports change and when the listener goes up or down", async () => {
+    const f = fakeReportsDb();
+    const store = new ReportsStore(f.db);
+    const events: StoreEvent[] = [];
+    store.onChange((e) => events.push(e));
+    const started = store.start();
+    f.first([f.doc("r1", { status: "pending" })]);
+    await started;
+    assert.deepStrictEqual(events, [{ type: "status", ready: true }, { type: "reports" }]);
+    f.change("added", f.doc("r2", { status: "pending" }));
+    assert.deepStrictEqual(events.slice(2), [{ type: "reports" }]);
+    assert.strictEqual(store.all().length, 2);
+    f.fail(new Error("listener dropped"));
+    assert.deepStrictEqual(events.slice(3), [{ type: "status", ready: false }]);
+    store.stop();
+  });
+
+  it("stops telling a listener once it unsubscribes", async () => {
+    const f = fakeReportsDb();
+    const store = new ReportsStore(f.db);
+    const events: StoreEvent[] = [];
+    const off = store.onChange((e) => events.push(e));
+    const started = store.start();
+    f.first([]);
+    await started;
+    off();
+    f.change("added", f.doc("r1", { status: "pending" }));
+    assert.strictEqual(events.length, 2, "only the two events before unsubscribing");
+    store.stop();
+  });
+
+  it("a listener that throws doesn't stop the others", async () => {
+    const f = fakeReportsDb();
+    const store = new ReportsStore(f.db);
+    const seen: StoreEvent[] = [];
+    store.onChange(() => { throw new Error("boom"); });
+    store.onChange((e) => seen.push(e));
+    const started = store.start();
+    f.first([]);
+    await started;
+    assert.strictEqual(seen.length, 2);
+    store.stop();
   });
 });
 

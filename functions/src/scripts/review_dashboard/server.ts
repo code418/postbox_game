@@ -17,7 +17,7 @@ import {
   resolvePointsForMonarch,
   setConfigLoader,
 } from "../../_config";
-import { performReview, REJECT_PRESETS, REVIEW_LIMITS, type ReviewReportInput } from "../../reports";
+import { DUPLICATE_REJECT_NOTES, performReview, REJECT_PRESETS, REVIEW_LIMITS, type ReviewReportInput } from "../../reports";
 import { previewCypherImpact } from "../../_cypherImpact";
 import { assessOsmNodes, buildMapContext, buildReporterContext, CONTEXT_RADIUS_M, toMs, type StoredReport } from "../../_reportContext";
 import { OverpassClient, clampOverpassRadius } from "../../_overpass";
@@ -45,10 +45,21 @@ import type {
 } from "../../_reviewTypes";
 import type { PostboxDoc } from "../../types";
 import { ReportsStore } from "./reportsStore";
-import { isOsmPending, pendingOrder, historyOrder, selectHistory, toDetail, toSummary, type HistoryQuery } from "./_dto";
+import {
+  formatHistoryCursor,
+  historyOrder,
+  isOsmPending,
+  parseHistoryCursor,
+  pendingOrder,
+  selectHistory,
+  toDetail,
+  toSummary,
+  type HistoryQuery,
+} from "./_dto";
 import {
   API_HEADERS,
   HttpError,
+  formatSseEvent,
   matchRoute,
   readJsonBody,
   requireId,
@@ -102,6 +113,8 @@ export class StartupError extends Error {
 }
 
 const REVIEWER_RECHECK_MS = 10 * 60 * 1000;
+const EVENT_COALESCE_MS = 150;
+const EVENT_KEEPALIVE_MS = 25_000;
 const MAX_BATCH_REJECT = 50;
 const MAX_OSM_BATCH = 100;
 const OSM_FETCH_CONCURRENCY = 4;
@@ -204,6 +217,28 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const origins = allowedOrigins(opts.port, opts.devPort);
   let reviewerCheckedAt = Date.now();
 
+  // ── live updates ─────────────────────────────────────────────────────────
+  // Open /api/events streams. A batch reject changes dozens of reports at
+  // once, so "reports changed" is coalesced into one event per burst.
+  const eventStreams = new Set<http.ServerResponse>();
+  let reportsVersion = 0;
+  let reportsTimer: NodeJS.Timeout | null = null;
+  const broadcast = (msg: string) => {
+    for (const res of eventStreams) res.write(msg);
+  };
+  store.onChange((e) => {
+    if (e.type === "status") {
+      broadcast(formatSseEvent("status", { ready: e.ready }));
+      return;
+    }
+    reportsVersion++;
+    if (reportsTimer !== null) return;
+    reportsTimer = setTimeout(() => {
+      reportsTimer = null;
+      broadcast(formatSseEvent("reports", { version: reportsVersion }));
+    }, EVENT_COALESCE_MS);
+  });
+
   // ── write guards ─────────────────────────────────────────────────────────
   async function assertReviewer(): Promise<void> {
     if (Date.now() - reviewerCheckedAt < REVIEWER_RECHECK_MS) return;
@@ -256,6 +291,29 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const routes: Route[] = [
     {
       method: "GET",
+      pattern: /^\/api\/events$/,
+      // A server-sent event stream: `reports` when the collection changes,
+      // `status` when the Firestore listener drops or recovers. The client
+      // reads it with fetch, because EventSource can't send the token header.
+      handler: async ({ req, res }) => {
+        res.writeHead(200, { ...API_HEADERS, "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
+        res.write(formatSseEvent("status", { ready: store.ready }));
+        res.write(formatSseEvent("reports", { version: reportsVersion }));
+        eventStreams.add(res);
+        const keepAlive = setInterval(() => res.write(": keep-alive\n\n"), EVENT_KEEPALIVE_MS);
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearInterval(keepAlive);
+            eventStreams.delete(res);
+            resolve();
+          };
+          req.once("close", done);
+          res.once("close", done);
+        });
+      },
+    },
+    {
+      method: "GET",
       pattern: /^\/api\/session$/,
       handler: async ({ res }) => {
         const cfg = await getGameConfig();
@@ -270,6 +328,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           noteMax: REVIEW_LIMITS.noteMax,
           referenceMax: REVIEW_LIMITS.referenceMax,
           rejectPresets: [...REJECT_PRESETS],
+          duplicateNotes: { ...DUPLICATE_REJECT_NOTES },
           storeReady: store.ready,
         };
         sendJson(res, 200, body);
@@ -293,16 +352,19 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const type = query.get("type") ?? "all";
         if (status !== "accepted" && status !== "rejected" && status !== "all") throw new HttpError(400, "invalid-argument", "Bad status");
         if (type !== "missing_postbox" && type !== "wrong_cypher" && type !== "all") throw new HttpError(400, "invalid-argument", "Bad type");
-        const before = query.get("before");
+        const rawBefore = query.get("before");
+        const before = parseHistoryCursor(rawBefore);
+        // A bad cursor would silently restart from the top and repeat rows.
+        if (rawBefore !== null && before === null) throw new HttpError(400, "invalid-argument", "Bad history cursor");
         const limit = Number(query.get("limit") ?? 50);
         const q: HistoryQuery = {
           status,
           type,
-          beforeMs: before !== null && Number.isFinite(Number(before)) ? Number(before) : null,
+          before,
           limit: Number.isInteger(limit) && limit >= 1 && limit <= 200 ? limit : 50,
         };
         const page = selectHistory(store.all(), q);
-        sendJson(res, 200, { reports: await summaries(page.reports), nextBefore: page.nextBefore });
+        sendJson(res, 200, { reports: await summaries(page.reports), nextBefore: page.nextBefore ? formatHistoryCursor(page.nextBefore) : null });
       },
     },
     {
@@ -764,6 +826,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     close: () =>
       new Promise<void>((resolve) => {
         store.stop();
+        if (reportsTimer !== null) clearTimeout(reportsTimer);
+        for (const res of eventStreams) res.end();
+        eventStreams.clear();
         server.close(() => resolve());
         server.closeAllConnections?.();
       }),

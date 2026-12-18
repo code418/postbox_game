@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { OsmBatchDto, OsmBatchEntryDto, ReportSummaryDto } from "../../../functions/src/_reviewTypes";
 import { api, saveFile } from "../api.ts";
+import { keepSelection } from "../queue.ts";
 import { cypherName } from "../monarchs.ts";
 import { coords, idEditorUrl, relativeTime } from "../format.ts";
 
@@ -21,7 +22,7 @@ const SKIP_REASON: Partial<Record<OsmBatchEntryDto["status"], string>> = {
   node_missing: "The node was deleted on OSM",
 };
 
-export function OsmView({ notify }: { notify: (msg: string) => void }) {
+export function OsmView({ notify, reportsVersion }: { notify: (msg: string) => void; reportsVersion: number }) {
   const [rows, setRows] = useState<ReportSummaryDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -30,19 +31,23 @@ export function OsmView({ notify }: { notify: (msg: string) => void }) {
   const [changeset, setChangeset] = useState("");
   const [nodeIds, setNodeIds] = useState<Record<string, string>>({});
   const [skipReason, setSkipReason] = useState("");
+  const loaded = useRef(false);
 
   const load = () =>
     api.osmPending().then(
       (r) => {
         setRows(r.reports);
-        setSelected(new Set(r.reports.map((x) => x.id)));
+        // Keep the user's picks; only the first load selects everything.
+        setSelected((s) => keepSelection(loaded.current ? s : null, r.reports.map((x) => x.id)));
+        loaded.current = true;
         setError(null);
       },
       (e: Error) => setError(e.message),
     );
+  // Reload on open and whenever the reports change (live updates).
   useEffect(() => {
     void load();
-  }, []);
+  }, [reportsVersion]);
 
   const byId = useMemo(() => new Map((rows ?? []).map((r) => [r.id, r])), [rows]);
   const run = async (fn: () => Promise<void>) => {

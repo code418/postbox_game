@@ -11,9 +11,16 @@ import { StreetView } from "./StreetView.tsx";
 import { Photos } from "./Photos.tsx";
 import { DecisionPanel } from "./DecisionPanel.tsx";
 import { FlagsPanel, ImpactPanel, OutcomePanel, ReporterPanel } from "./Panels.tsx";
+import type { ReportCluster } from "../clusters.ts";
 
 /** What the centre pane shows above the photos. */
 export type CentreView = "map" | "street";
+
+/** Reports to reject as duplicates once an accept has succeeded. */
+export interface DuplicateRejection {
+  ids: string[];
+  note: string;
+}
 
 export interface WorkspaceHandle {
   mode(): DecisionMode;
@@ -28,13 +35,17 @@ interface Props {
   /** Map or Street View; kept by the App so it carries across reports. */
   centre: CentreView;
   onCentre: (view: CentreView) => void;
-  onDecided?: (summary: ReportSummaryDto, decision: DecisionState, result: ReviewReportResult) => void;
+  onDecided?: (summary: ReportSummaryDto, decision: DecisionState, result: ReviewReportResult, duplicates: DuplicateRejection | null) => void;
   handle?: Ref<WorkspaceHandle>;
+  /** The duplicate cluster this report is in (queue only). */
+  cluster?: ReportCluster | null;
+  /** Ids still pending, so a cluster member decided elsewhere is left out. */
+  pendingIds?: ReadonlyArray<string>;
 }
 
 const SEVERITY_ORDER = { high: 0, medium: 1, info: 2 } as const;
 
-export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle }: Props) {
+export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingIds = [] }: Props) {
   const id = summary.id;
   const detail = useResource(`detail:${id}`, () => api.detail(id));
   const ctx = useResource(`context:${id}`, () => api.context(id));
@@ -45,6 +56,13 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const others = useMemo(
+    () => (cluster ? cluster.memberIds.filter((m) => m !== summary.id && pendingIds.includes(m)) : []),
+    [cluster, pendingIds, summary.id],
+  );
+  // Several reports of one new box: rejecting the rest is the usual outcome.
+  // Cypher reports on one box may suggest different cyphers, so that's opt-in.
+  const [rejectOthers, setRejectOthers] = useState(cluster?.kind === "spot");
   const noteRef = useRef<HTMLInputElement>(null);
   const referenceRef = useRef<HTMLInputElement>(null);
 
@@ -81,8 +99,12 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
     }
     setBusy(true);
     setError(null);
+    const duplicates: DuplicateRejection | null =
+      decision.mode === "accept" && rejectOthers && others.length > 0 && cluster
+        ? { ids: others, note: cluster.kind === "spot" ? session.duplicateNotes.spot : session.duplicateNotes.box }
+        : null;
     api.review(id, buildReviewRequest(decision)).then(
-      (result) => onDecided?.(summary, decision, result),
+      (result) => onDecided?.(summary, decision, result, duplicates),
       (e: Error) => {
         setBusy(false);
         setError(e.message);
@@ -272,6 +294,7 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
             onChange={changeDecision}
             onConfirm={confirm}
             hint={writesBlocked ? "Maintenance mode is on, so reviews are paused." : hint}
+            duplicates={others.length > 0 && cluster ? { count: others.length, kind: cluster.kind, checked: rejectOthers, onChange: setRejectOthers } : null}
             busy={busy}
             error={error}
             noteRef={noteRef}

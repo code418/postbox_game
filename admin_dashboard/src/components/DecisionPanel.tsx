@@ -16,6 +16,8 @@ interface Props {
   error: string | null;
   noteRef: RefObject<HTMLInputElement | null>;
   referenceRef: RefObject<HTMLInputElement | null>;
+  /** Other pending reports in this one's duplicate cluster. */
+  duplicates?: { count: number; kind: "spot" | "box"; checked: boolean; onChange: (v: boolean) => void } | null;
 }
 
 function acceptLabel(r: ReportSummaryDto, d: DecisionState): string {
@@ -24,7 +26,7 @@ function acceptLabel(r: ReportSummaryDto, d: DecisionState): string {
   return `Change cypher to ${cypherName(d.cypher.kind === "key" ? d.cypher.key : null)}`;
 }
 
-export function DecisionPanel({ report, session, decision, onChange, onConfirm, hint, busy, error, noteRef, referenceRef }: Props) {
+export function DecisionPanel({ report, session, decision, onChange, onConfirm, hint, busy, error, noteRef, referenceRef, duplicates = null }: Props) {
   const set = (patch: Partial<DecisionState>) => onChange({ ...decision, ...patch });
   const suggested = report.hasSuggestedMonarch ? defaultCypher(report) : null;
   const noteLen = decision.note.trim().length;
@@ -70,6 +72,15 @@ export function DecisionPanel({ report, session, decision, onChange, onConfirm, 
             />
           </label>
         </>
+      )}
+
+      {decision.mode === "accept" && duplicates && (
+        <label className="check dup-check">
+          <input type="checkbox" checked={duplicates.checked} onChange={(e) => duplicates.onChange(e.target.checked)} disabled={busy} />
+          Also reject the {duplicates.count === 1 ? "other report" : `${duplicates.count} other reports`}{" "}
+          {duplicates.kind === "spot" ? "at this spot" : "on this box"} as duplicates
+          <span className="muted small"> (after the accept succeeds, with the note "{duplicates.kind === "spot" ? session.duplicateNotes.spot : session.duplicateNotes.box}")</span>
+        </label>
       )}
 
       {decision.mode === "reject" && (

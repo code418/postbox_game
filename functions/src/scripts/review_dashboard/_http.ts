@@ -37,6 +37,11 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
   res.end(payload);
 }
 
+/** One server-sent event. Data is JSON, so it never contains a raw newline. */
+export function formatSseEvent(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
 export function sendError(res: ServerResponse, e: HttpError): void {
   sendJson(res, e.status, { error: { code: e.code, message: e.message } });
 }

@@ -99,24 +99,55 @@ export function historyOrder(a: StoredReport, b: StoredReport): number {
   return (toMs(b.data.reviewedAt) ?? 0) - (toMs(a.data.reviewedAt) ?? 0) || a.id.localeCompare(b.id);
 }
 
+/**
+ * The history paging cursor: the last row of the previous page. It needs the
+ * id as well as the time, because a batch reject stamps several reports in
+ * the same millisecond and a time-only cursor would skip the rest of them.
+ */
+export interface HistoryCursor {
+  ms: number;
+  id: string;
+}
+
+export function formatHistoryCursor(c: HistoryCursor): string {
+  return `${c.ms}:${c.id}`;
+}
+
+/** Parses "<ms>:<id>"; anything else (including an old bare-ms cursor) is null. */
+export function parseHistoryCursor(raw: string | null): HistoryCursor | null {
+  if (raw === null) return null;
+  const m = /^(\d{1,16}):(.+)$/.exec(raw);
+  return m ? { ms: Number(m[1]), id: m[2] } : null;
+}
+
 export interface HistoryQuery {
   status: "accepted" | "rejected" | "all";
   type: "missing_postbox" | "wrong_cypher" | "all";
-  /** Only reports reviewed strictly before this (epoch ms): the paging cursor. */
-  beforeMs: number | null;
+  /** Only rows after this one in history order: the paging cursor. */
+  before: HistoryCursor | null;
   limit: number;
 }
 
-export function selectHistory(all: ReadonlyArray<StoredReport>, q: HistoryQuery): { reports: StoredReport[]; nextBefore: number | null } {
+/** True when `r` comes after the cursor row in history order. */
+function afterCursor(r: StoredReport, c: HistoryCursor): boolean {
+  const ms = toMs(r.data.reviewedAt) ?? 0;
+  return ms < c.ms || (ms === c.ms && r.id.localeCompare(c.id) > 0);
+}
+
+export function selectHistory(all: ReadonlyArray<StoredReport>, q: HistoryQuery): { reports: StoredReport[]; nextBefore: HistoryCursor | null } {
+  const before = q.before;
   const rows = all
     .filter((r) => r.data.status !== "pending")
     .filter((r) => q.status === "all" || r.data.status === q.status)
     .filter((r) => q.type === "all" || r.data.type === q.type)
-    .filter((r) => q.beforeMs === null || (toMs(r.data.reviewedAt) ?? 0) < q.beforeMs)
+    .filter((r) => before === null || afterCursor(r, before))
     .sort(historyOrder);
   const page = rows.slice(0, q.limit);
   const last = page[page.length - 1];
-  return { reports: page, nextBefore: rows.length > page.length && last ? toMs(last.data.reviewedAt) : null };
+  return {
+    reports: page,
+    nextBefore: rows.length > page.length && last ? { ms: toMs(last.data.reviewedAt) ?? 0, id: last.id } : null,
+  };
 }
 
 /** Accepted reports whose OSM follow-up hasn't been uploaded or skipped. */

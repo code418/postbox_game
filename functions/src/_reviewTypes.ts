@@ -57,6 +57,8 @@ export interface SessionDto {
   noteMax: number;
   referenceMax: number;
   rejectPresets: string[];
+  /** Notes for rejecting the rest of a duplicate cluster (see clusters.ts). */
+  duplicateNotes: { spot: string; box: string };
   storeReady: boolean;
 }
 

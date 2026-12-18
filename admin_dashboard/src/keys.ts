@@ -38,9 +38,16 @@ export interface KeyInput {
   inTextField: boolean;
 }
 
-export function keyToCommand(e: KeyInput, mode: DecisionMode, goPending: boolean): Command | null {
+/** A letter's case follows Shift alone, so Caps Lock can't turn r into R. */
+function normaliseLetter(e: KeyInput): KeyInput {
+  if (!/^[a-z]$/i.test(e.key)) return e;
+  return { ...e, key: e.shiftKey ? e.key.toUpperCase() : e.key.toLowerCase() };
+}
+
+export function keyToCommand(input: KeyInput, mode: DecisionMode, goPending: boolean): Command | null {
   // Leave browser and OS shortcuts alone.
-  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (input.ctrlKey || input.metaKey || input.altKey) return null;
+  const e = normaliseLetter(input);
 
   if (e.inTextField) {
     if (e.key === "Escape") return { type: "cancel" };
@@ -126,7 +133,7 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; keys: ReadonlyArray<[stri
       ["r", "Start rejecting, then 1 to 9 picks a reason"],
       ["n / f", "Type a note / a reference"],
       ["Enter", "Confirm"],
-      ["Shift+Enter", "Confirm despite a duplicate warning"],
+      ["Shift+Enter", "Confirm despite a warning (duplicate, or the cypher it already has)"],
       ["Esc", "Cancel"],
     ],
   },
