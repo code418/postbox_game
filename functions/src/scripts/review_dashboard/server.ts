@@ -17,7 +17,7 @@ import {
   resolvePointsForMonarch,
   setConfigLoader,
 } from "../../_config";
-import { DUPLICATE_REJECT_NOTES, performReview, REJECT_PRESETS, REVIEW_LIMITS, type ReviewReportInput } from "../../reports";
+import { DUPLICATE_REJECT_NOTES, performReview, reopenReport, REJECT_PRESETS, REVIEW_LIMITS, type ReviewReportInput } from "../../reports";
 import { previewCypherImpact } from "../../_cypherImpact";
 import { assessOsmNodes, buildMapContext, buildReporterContext, CONTEXT_RADIUS_M, toMs, type StoredReport } from "../../_reportContext";
 import { OverpassClient, clampOverpassRadius } from "../../_overpass";
@@ -573,6 +573,20 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
             : `rejected ${reportId} by ${reviewerUid}`,
         );
         sendJson(res, 200, result);
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/reports\/([^/]+)\/reopen$/,
+      handler: async ({ req, res, params }) => {
+        const reportId = requireId(params[0], "report id");
+        await assertReviewer();
+        await assertNotMaintenance();
+        await readJsonBody(req);
+        await reopenReport(db, reviewerUid, reportId);
+        await store.refresh(reportId);
+        logWrite(`reopened ${reportId} by ${reviewerUid}`);
+        sendJson(res, 200, { ok: true });
       },
     },
     {

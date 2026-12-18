@@ -212,6 +212,14 @@ function Dashboard({ session }: { session: SessionDto }) {
     loadPending();
   };
 
+  const reopen = async (summary: ReportSummaryDto) => {
+    await api.reopen(summary.id);
+    forgetReport(summary.id);
+    setHistory((h) => ({ ...h, rows: h.rows.filter((r) => r.id !== summary.id) }));
+    toast({ text: "Report reopened: it's back in the queue.", tone: "ok" });
+    loadPending();
+  };
+
   // ── history ───────────────────────────────────────────────────────────────
   const loadHistory = useCallback((reset: boolean, before: string | null) => {
     setHistory((h) => ({ ...h, loading: true }));
@@ -360,6 +368,7 @@ function Dashboard({ session }: { session: SessionDto }) {
               onDecided={(s, d, r, dup) => void onDecided(s, d, r, dup)}
               cluster={view === "queue" ? clusterOf(shown.id, clusters) : null}
               pendingIds={pending?.map((r) => r.id) ?? []}
+              onReopen={view === "history" ? reopen : undefined}
               handle={workspace}
             />
           ) : (

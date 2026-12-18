@@ -512,6 +512,56 @@ export async function performReview(
   return { status: "accepted", osmEditUrl, osmChangesetPath: osmChangesetPath ?? null, rescoredClaims, affectedUsers, rescoreTotalDelta };
 }
 
+/**
+ * Puts a rejected report back in the queue. Only rejections: a reject only
+ * stamped the report, whereas an accept changed a postbox and rescored claims.
+ * The old review moves to `reviewHistory`. `reviewedAt` is deleted, which also
+ * keeps the report out of the retention sweep (it ranges on `reviewedAt`)
+ * until it's reviewed again. Refused once that sweep has removed the photos
+ * and note, since there would be nothing left to review. Used by the local
+ * review dashboard; not exposed as a callable.
+ */
+export async function reopenReport(db: admin.firestore.Firestore, adminUid: string, reportId: string): Promise<void> {
+  if (typeof reportId !== "string" || reportId.length === 0 || reportId.includes("/")) throw err("reportId is required");
+  const reportRef = db.collection("reports").doc(reportId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(reportRef);
+    if (!snap.exists) throw new functions.https.HttpsError("not-found", "Report not found");
+    const report = snap.data() as {
+      status?: string;
+      reviewedBy?: string;
+      reviewedAt?: unknown;
+      reviewNote?: string;
+      mediaPurgedAt?: unknown;
+      reviewHistory?: unknown;
+    };
+    if (report.status !== "rejected") {
+      throw new functions.https.HttpsError("failed-precondition", `Only rejected reports can be reopened; this one is ${report.status ?? "unknown"}`);
+    }
+    if (report.mediaPurgedAt !== undefined) {
+      throw new functions.https.HttpsError("failed-precondition", "Data retention has removed this report's photos and note, so there is nothing left to review");
+    }
+    const history = Array.isArray(report.reviewHistory) ? report.reviewHistory : [];
+    tx.set(reportRef, {
+      status: "pending",
+      reviewedAt: admin.firestore.FieldValue.delete(),
+      reviewedBy: admin.firestore.FieldValue.delete(),
+      reviewNote: admin.firestore.FieldValue.delete(),
+      reviewHistory: [
+        ...history,
+        {
+          status: "rejected",
+          reviewedBy: report.reviewedBy ?? null,
+          reviewedAt: report.reviewedAt ?? null,
+          reviewNote: report.reviewNote ?? null,
+          reopenedBy: adminUid,
+          reopenedAt: admin.firestore.Timestamp.now(),
+        },
+      ],
+    }, { merge: true });
+  });
+}
+
 export const reviewReport = functions.https.onCall({ timeoutSeconds: 300 }, async (request) => {
   monitorAppCheck(request, "reviewReport");
   if (request.auth?.token?.admin !== true) {

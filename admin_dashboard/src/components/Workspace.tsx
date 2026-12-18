@@ -41,11 +41,13 @@ interface Props {
   cluster?: ReportCluster | null;
   /** Ids still pending, so a cluster member decided elsewhere is left out. */
   pendingIds?: ReadonlyArray<string>;
+  /** History: put a rejected report back in the queue. */
+  onReopen?: (summary: ReportSummaryDto) => Promise<void>;
 }
 
 const SEVERITY_ORDER = { high: 0, medium: 1, info: 2 } as const;
 
-export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingIds = [] }: Props) {
+export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingIds = [], onReopen }: Props) {
   const id = summary.id;
   const detail = useResource(`detail:${id}`, () => api.detail(id));
   const ctx = useResource(`context:${id}`, () => api.context(id));
@@ -285,7 +287,7 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
       <aside className="pane pane-side" aria-label="Checks and decision">
         <FlagsPanel flags={flags} loading={ctx.loading} osmState={osmState} osmError={osm.error?.message} />
         {readOnly ? (
-          d && <OutcomePanel detail={d} />
+          d && <OutcomePanel detail={d} onReopen={onReopen ? () => onReopen(summary) : undefined} />
         ) : (
           <DecisionPanel
             report={summary}

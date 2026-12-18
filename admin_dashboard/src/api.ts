@@ -109,6 +109,8 @@ export const api = {
   streetView: (id: string) => json<StreetViewDto>("GET", `${r(id)}/streetview`),
   impact: (id: string, finalMonarch: string) => json<CypherImpactDto>("GET", `${r(id)}/impact?finalMonarch=${encodeURIComponent(finalMonarch)}`),
   review: (id: string, body: ReviewRequestDto) => json<ReviewReportResult>("POST", `${r(id)}/review`, body),
+  /** Puts a rejected report back in the queue. */
+  reopen: (id: string) => json<{ ok: true }>("POST", `${r(id)}/reopen`, {}),
   batchReject: (reportIds: string[], reviewNote: string) =>
     json<{ results: BatchItemResultDto[] }>("POST", "/api/reports/batch-reject", { reportIds, ...(reviewNote ? { reviewNote } : {}) }),
   osmPending: () => json<{ reports: ReportSummaryDto[] }>("GET", "/api/osm/pending"),

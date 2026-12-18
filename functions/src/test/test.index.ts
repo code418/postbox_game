@@ -4226,7 +4226,7 @@ describe("maxDailyFromClaims", () => {
   });
 });
 
-import { performReview, type PerformReviewOptions } from "../reports";
+import { performReview, reopenReport, type PerformReviewOptions } from "../reports";
 
 describe("performReview (unit, mock Firestore)", () => {
   type Doc = Record<string, unknown>;
@@ -4325,6 +4325,65 @@ describe("performReview (unit, mock Firestore)", () => {
     assert.strictEqual(sets.length, 0);
     assert.strictEqual(store.get("reports/r1")?.status, "accepted");
     assert.strictEqual(store.get("reports/r1")?.reviewedBy, "other");
+  });
+
+  describe("reopenReport", () => {
+    const rejected = { ...pendingMissing, status: "rejected", reviewedBy: "admin0", reviewedAt: admin.firestore.Timestamp.fromMillis(1000), reviewNote: "Couldn't confirm" };
+
+    it("puts a rejected report back in the queue and keeps the old review", async () => {
+      const { db, sets, store } = makeReviewDb({ "reports/r1": { ...rejected } });
+      await reopenReport(db, "admin1", "r1");
+      assert.strictEqual(sets.length, 1);
+      const w = sets[0];
+      assert.strictEqual(w.path, "reports/r1");
+      assert.strictEqual(w.merge, true);
+      assert.strictEqual(w.data.status, "pending");
+      // reviewedAt must go: the retention sweep ranges on it, and a pending
+      // report must not have its photos purged.
+      assert.ok(isDelete(w.data.reviewedAt));
+      assert.ok(isDelete(w.data.reviewedBy));
+      assert.ok(isDelete(w.data.reviewNote));
+      const history = w.data.reviewHistory as Array<Record<string, unknown>>;
+      assert.strictEqual(history.length, 1);
+      assert.strictEqual(history[0].status, "rejected");
+      assert.strictEqual(history[0].reviewedBy, "admin0");
+      assert.strictEqual(history[0].reviewNote, "Couldn't confirm");
+      assert.strictEqual(history[0].reopenedBy, "admin1");
+      assert.ok(history[0].reopenedAt instanceof admin.firestore.Timestamp);
+      assert.strictEqual(store.get("reports/r1")?.status, "pending");
+    });
+
+    it("appends to an existing review history", async () => {
+      const earlier = { status: "rejected", reviewedBy: "a", reviewNote: null, reopenedBy: "b" };
+      const { db, sets } = makeReviewDb({ "reports/r1": { ...rejected, reviewHistory: [earlier] } });
+      await reopenReport(db, "admin1", "r1");
+      const history = sets[0].data.reviewHistory as Array<Record<string, unknown>>;
+      assert.strictEqual(history.length, 2);
+      assert.deepStrictEqual(history[0], earlier);
+    });
+
+    it("only reopens rejections, never accepts or pending reports", async () => {
+      const { db, sets } = makeReviewDb({
+        "reports/acc": { ...rejected, status: "accepted" },
+        "reports/pen": { ...pendingMissing },
+      });
+      assert.strictEqual(await code(reopenReport(db, "a", "acc")), "failed-precondition");
+      assert.strictEqual(await code(reopenReport(db, "a", "pen")), "failed-precondition");
+      assert.strictEqual(sets.length, 0);
+    });
+
+    it("refuses once data retention has removed the photos and note", async () => {
+      const { db, sets } = makeReviewDb({ "reports/r1": { ...rejected, mediaPurgedAt: admin.firestore.Timestamp.fromMillis(5) } });
+      assert.strictEqual(await code(reopenReport(db, "a", "r1")), "failed-precondition");
+      assert.strictEqual(sets.length, 0);
+    });
+
+    it("validates the id and reports a missing report", async () => {
+      const { db } = makeReviewDb({});
+      assert.strictEqual(await code(reopenReport(db, "a", "x/y")), "invalid-argument");
+      assert.strictEqual(await code(reopenReport(db, "a", "")), "invalid-argument");
+      assert.strictEqual(await code(reopenReport(db, "a", "nope")), "not-found");
+    });
   });
 
   it("validates decision and reportId before reading anything", async () => {
