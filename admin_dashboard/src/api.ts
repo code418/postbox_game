@@ -7,6 +7,8 @@ import type {
   CypherImpactDto,
   ImageryDto,
   OpsStatusDto,
+  PlayerHitDto,
+  PlayerProfileDto,
   QueueStatsDto,
   OsmBatchDto,
   OsmNearbyDto,
@@ -115,6 +117,8 @@ export const api = {
   streetView: (id: string) => json<StreetViewDto>("GET", `${r(id)}/streetview`),
   imagery: () => json<ImageryDto>("GET", "/api/imagery"),
   status: () => json<OpsStatusDto>("GET", "/api/status"),
+  players: (q: string) => json<{ players: PlayerHitDto[] }>("GET", `/api/players?${new URLSearchParams({ q })}`),
+  player: (uid: string) => json<PlayerProfileDto>("GET", `/api/players/${encodeURIComponent(uid)}`),
   imageryAttribution: (v: { zoom: number; north: number; south: number; east: number; west: number }) =>
     json<{ copyright: string }>("GET", `/api/imagery/attribution?${new URLSearchParams(Object.entries(v).map(([k, n]) => [k, String(n)]))}`),
   impact: (id: string, finalMonarch: string) => json<CypherImpactDto>("GET", `${r(id)}/impact?finalMonarch=${encodeURIComponent(finalMonarch)}`),

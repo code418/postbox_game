@@ -152,7 +152,7 @@ export interface HistoryFilters {
 const SEARCH_DEBOUNCE_MS = 300;
 
 /** A search box that reports its text after the reviewer pauses typing. */
-function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   const [text, setText] = useState(value);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;

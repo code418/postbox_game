@@ -46,11 +46,13 @@ interface Props {
   /** A decision left half-made on this report earlier, and where to keep it. */
   draft?: DecisionState;
   onDraft?: (d: DecisionState) => void;
+  /** Opens a player in the Players view. */
+  onOpenPlayer?: (uid: string) => void;
 }
 
 const SEVERITY_ORDER = { high: 0, medium: 1, info: 2 } as const;
 
-export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingIds = [], onReopen, draft, onDraft }: Props) {
+export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingIds = [], onReopen, draft, onDraft, onOpenPlayer }: Props) {
   const id = summary.id;
   const detail = useResource(`detail:${id}`, () => api.detail(id));
   const ctx = useResource(`context:${id}`, () => api.context(id));
@@ -329,7 +331,7 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
             choiceLabel={param === null ? null : cypherName(param === "plain" ? null : param)}
           />
         )}
-        <ReporterPanel ctx={ctx.data?.reporter} loading={ctx.loading} />
+        <ReporterPanel ctx={ctx.data?.reporter} loading={ctx.loading} onOpenPlayer={onOpenPlayer} />
       </aside>
     </>
   );

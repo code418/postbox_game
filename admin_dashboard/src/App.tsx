@@ -10,6 +10,7 @@ import { Workspace, type CentreView, type DuplicateRejection, type WorkspaceHand
 import { HistoryList, Queue, applyQueueFilters, type HistoryFilters, type QueueFilters } from "./components/Lists.tsx";
 import { OsmView } from "./components/OsmView.tsx";
 import { StatusView } from "./components/StatusView.tsx";
+import { PlayersView } from "./components/PlayersView.tsx";
 import { BatchRejectDialog, HelpDialog, TopBar, Toasts, type Toast } from "./components/Chrome.tsx";
 import { createLatestGate, pruneBatch, summariseBatchResults } from "./queue.ts";
 import { clusterOf, findClusters, orderByCluster } from "./clusters.ts";
@@ -71,6 +72,8 @@ function Dashboard({ session }: { session: SessionDto }) {
   const [historyFilters, setHistoryFilters] = useState<HistoryFilters>({ status: "all", type: "all", search: "" });
   const [history, setHistory] = useState<HistoryState>({ rows: [], nextBefore: null, loading: false, error: null });
   const [historySelected, setHistorySelected] = useState<string | null>(null);
+  const [playerUid, setPlayerUid] = useState<string | null>(null);
+  const [playerSearch, setPlayerSearch] = useState("");
   const workspace = useRef<WorkspaceHandle>(null);
   // Drops queue responses that started before a newer request or a decision.
   const [pendingGate] = useState(createLatestGate);
@@ -226,6 +229,25 @@ function Dashboard({ session }: { session: SessionDto }) {
     loadPending();
   };
 
+  // ── cross-links between views ─────────────────────────────────────────────
+  const openPlayer = (uid: string) => {
+    setPlayerUid(uid);
+    setView("players");
+  };
+  /** A pending report opens in the queue (filters cleared so it shows); a
+   *  reviewed one in History, searched by its id. */
+  const openReport = (reportId: string, isPending: boolean) => {
+    if (isPending) {
+      setFilters({ type: "all", photosOnly: false });
+      setSelectedId(reportId);
+      setView("queue");
+    } else {
+      setHistoryFilters({ status: "all", type: "all", search: reportId });
+      setHistorySelected(reportId);
+      setView("history");
+    }
+  };
+
   // ── history ───────────────────────────────────────────────────────────────
   const loadHistory = useCallback((reset: boolean, before: string | null) => {
     setHistory((h) => ({ ...h, loading: true }));
@@ -336,6 +358,8 @@ function Dashboard({ session }: { session: SessionDto }) {
         <OsmView notify={(text) => toast({ text, tone: "ok" })} reportsVersion={reportsVersion} />
       ) : view === "status" ? (
         <StatusView />
+      ) : view === "players" ? (
+        <PlayersView uid={playerUid} onUid={setPlayerUid} search={playerSearch} onSearch={setPlayerSearch} onOpenReport={openReport} />
       ) : (
         <div className="panes">
           {view === "queue" ? (
@@ -383,6 +407,7 @@ function Dashboard({ session }: { session: SessionDto }) {
               onReopen={view === "history" ? reopen : undefined}
               draft={view === "queue" ? drafts.current.get(shown.id) : undefined}
               onDraft={view === "queue" ? (d) => drafts.current.set(shown.id, d) : undefined}
+              onOpenPlayer={openPlayer}
               handle={workspace}
             />
           ) : (

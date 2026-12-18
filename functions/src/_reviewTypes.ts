@@ -64,6 +64,38 @@ export interface SessionDto {
   storeReady: boolean;
 }
 
+/** GET /api/players?q=: a search hit. */
+export interface PlayerHitDto {
+  uid: string;
+  displayName: string | null;
+  matchedBy: "uid" | "invite" | "name";
+}
+
+/** One of a player's recent claims. */
+export interface PlayerClaimDto {
+  id: string;
+  dailyDate: string | null;
+  points: number | null;
+  monarch: string | null;
+  postboxId: string | null;
+  /** Where the player stood; null when not recorded or removed by retention. */
+  lat: number | null;
+  lng: number | null;
+  offline: boolean;
+}
+
+/** GET /api/players/:uid. */
+export interface PlayerProfileDto {
+  reporter: ReporterContextDto;
+  /** null when the player has no user doc. */
+  friendsCount: number | null;
+  /** Newest first. */
+  claims: PlayerClaimDto[];
+  claimsTruncated: boolean;
+  /** Their problem reports, newest first. */
+  reports: ReportSummaryDto[];
+}
+
 /** GET /api/status: the dashboard's Status view (all read-only). */
 export interface OpsStatusDto {
   generatedAtMs: number;

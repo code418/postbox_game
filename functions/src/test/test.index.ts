@@ -7430,34 +7430,57 @@ function makeFakeDb(collections: Record<string, Record<string, Record<string, un
     const data = collections[coll]?.[id];
     return { id, exists: data !== undefined, data: () => data, ref: { id, path: `${coll}/${id}` } };
   };
-  const query = (coll: string, filters: Array<[string, unknown]>, range?: { start: string; end: string }, limit?: number) => ({
-    where: (field: string, op: string, value: unknown) => {
-      if (op !== "==") throw new Error(`fake db: unsupported op ${op}`);
-      return query(coll, [...filters, [field, value]], range, limit);
-    },
-    limit: (n: number) => query(coll, filters, range, n),
-    orderBy: (field: string) => {
-      if (field !== "geohash") throw new Error(`fake db: unsupported orderBy ${field}`);
-      return {
-        startAt: (start: string) => ({ endAt: (end: string) => query(coll, filters, { start, end }, limit) }),
-      };
-    },
+  // Comparable form: Timestamps by millis, everything else as is.
+  const cmpVal = (v: unknown) => (v && typeof (v as { toMillis?: unknown }).toMillis === "function" ? (v as { toMillis(): number }).toMillis() : v) as number | string;
+  type Filter = { field: string; op: string; value: unknown };
+  const passes = (doc: Record<string, unknown>, f: Filter) => {
+    const has = f.field in doc;
+    const v = cmpVal(doc[f.field]);
+    const w = cmpVal(f.value);
+    switch (f.op) {
+      case "==": return doc[f.field] === f.value;
+      case ">=": return has && v >= w;
+      case ">": return has && v > w;
+      case "<=": return has && v <= w;
+      case "<": return has && v < w;
+      case "in": return (f.value as unknown[]).includes(doc[f.field]);
+      // Firestore's not-in skips docs without the field.
+      case "not-in": return has && !(f.value as unknown[]).includes(doc[f.field]);
+      default: throw new Error(`fake db: unsupported op ${f.op}`);
+    }
+  };
+  type Order = { field: string; dir: "asc" | "desc" } | null;
+  const query = (coll: string, filters: Filter[], order: Order, range?: { start: string; end: string }, limit?: number): Record<string, unknown> => ({
+    where: (field: string, op: string, value: unknown) => query(coll, [...filters, { field, op, value }], order, range, limit),
+    limit: (n: number) => query(coll, filters, order, range, n),
+    orderBy: (field: string, dir: "asc" | "desc" = "asc") => ({
+      ...query(coll, filters, { field, dir }, range, limit),
+      startAt: (start: string) => ({ endAt: (end: string) => query(coll, filters, { field, dir }, { start, end }, limit) }),
+    }),
     get: async () => {
-      let docs = Object.keys(collections[coll] ?? {})
-        .filter((id) => filters.every(([f, v]) => collections[coll][id][f] === v))
+      let ids = Object.keys(collections[coll] ?? {})
+        .filter((id) => filters.every((f) => passes(collections[coll][id], f)))
         .filter((id) => {
-          if (!range) return true;
-          const gh = collections[coll][id].geohash;
-          return typeof gh === "string" && gh >= range.start && gh <= range.end;
-        })
-        .map((id) => snapOf(coll, id));
+          if (!range || !order) return true;
+          const key = collections[coll][id][order.field];
+          return typeof key === "string" && key >= range.start && key <= range.end;
+        });
+      if (order) {
+        ids = ids.sort((a, b) => {
+          const x = cmpVal(collections[coll][a][order.field]);
+          const y = cmpVal(collections[coll][b][order.field]);
+          const c = x < y ? -1 : x > y ? 1 : 0;
+          return order.dir === "desc" ? -c : c;
+        });
+      }
+      let docs = ids.map((id) => snapOf(coll, id));
       if (limit !== undefined) docs = docs.slice(0, limit);
-      return { docs, size: docs.length };
+      return { docs, size: docs.length, empty: docs.length === 0 };
     },
   });
   const db = {
     collection: (coll: string) => ({
-      ...query(coll, []),
+      ...query(coll, [], null),
       doc: (id: string) => ({ id, path: `${coll}/${id}`, get: async () => snapOf(coll, id) }),
     }),
     getAll: async (...refs: Array<{ path: string }>) => refs.map((r) => {
@@ -8168,6 +8191,7 @@ import {
   tileUrlTemplate,
 } from "../_imagery";
 import { loadOpsStatus } from "../_opsStatus";
+import { buildPlayerProfile, searchPlayers } from "../_playerContext";
 import { ReportsStore, type StoreEvent } from "../scripts/review_dashboard/reportsStore";
 import {
   toSummary,
@@ -8554,6 +8578,64 @@ describe("_opsStatus (review dashboard Status view)", () => {
     assert.strictEqual(broken.clientTemplateError, "denied");
     assert.strictEqual(broken.maintenance.client, null);
     assert.strictEqual(broken.unpacked.enabledFlag, null);
+  });
+});
+
+describe("_playerContext (review dashboard Players view)", () => {
+  const T = (ms: number) => admin.firestore.Timestamp.fromMillis(ms);
+  const auth = {
+    getUser: async (uid: string) => {
+      if (uid !== "u1") throw Object.assign(new Error("no user"), { code: "auth/user-not-found" });
+      return { uid, metadata: { creationTime: "Mon, 01 Dec 2025 00:00:00 GMT", lastSignInTime: "Mon, 15 Dec 2026 00:00:00 GMT" }, providerData: [{ providerId: "google.com" }], disabled: false, email: "pat@example.com", phoneNumber: "+440000000000" };
+    },
+  };
+  const fixture = () => makeFakeDb({
+    users: {
+      u1: { displayName: "Pat Postie", friends: ["u2", "u3"], lifetimePoints: 40, uniquePostboxesClaimed: 9, streak: 3 },
+      u2: { displayName: "Patricia" },
+      u3: { displayName: "Sam" },
+    },
+    invites: { "ABCD2345": { uid: "u3", createdAt: T(1) } },
+    claims: {
+      c1: { userid: "u1", timestamp: T(1000), dailyDate: "2026-12-01", points: 7, monarch: "VR", postboxes: "/postbox/osm_9", userLat: 51.5, userLng: -0.12 },
+      c2: { userid: "u1", timestamp: T(3000), dailyDate: "2026-12-03", points: 2, monarch: "EIIR", postboxes: "/postbox/osm_8", offline: true },
+      c3: { userid: "u2", timestamp: T(2000), dailyDate: "2026-12-02", points: 4 },
+    },
+    trustScores: { u1: { score: 80 } },
+    moderationFlags: {},
+  });
+
+  it("finds players by display-name prefix, uid or invite code", async () => {
+    const { db } = fixture();
+    assert.deepStrictEqual((await searchPlayers(db, "Pat")).map((h) => [h.uid, h.matchedBy]), [["u1", "name"], ["u2", "name"]]);
+    assert.deepStrictEqual((await searchPlayers(db, "pat")).map((h) => h.uid), ["u1", "u2"], "a lower-case search also tries a capital");
+    assert.deepStrictEqual(await searchPlayers(db, "u1"), [{ uid: "u1", displayName: "Pat Postie", matchedBy: "uid" }]);
+    assert.deepStrictEqual(await searchPlayers(db, "abcd-2345"), [{ uid: "u3", displayName: "Sam", matchedBy: "invite" }]);
+    assert.deepStrictEqual(await searchPlayers(db, "   "), []);
+    assert.deepStrictEqual(await searchPlayers(db, "nobody"), []);
+  });
+
+  it("builds a profile: account, stats, friends and recent claims, never email or phone", async () => {
+    const { db } = fixture();
+    const p = await buildPlayerProfile(db, auth, "u1", []);
+    assert.strictEqual(p.reporter.displayName, "Pat Postie");
+    assert.strictEqual(p.reporter.trustScore, 80);
+    assert.strictEqual(p.friendsCount, 2);
+    assert.deepStrictEqual(p.claims.map((c) => c.id), ["c2", "c1"], "newest first");
+    assert.deepStrictEqual(p.claims[1], { id: "c1", dailyDate: "2026-12-01", points: 7, monarch: "VR", postboxId: "osm_9", lat: 51.5, lng: -0.12, offline: false });
+    assert.strictEqual(p.claims[0].lat, null, "no position on the claim (or removed by retention)");
+    assert.strictEqual(p.claims[0].offline, true);
+    assert.strictEqual(p.claimsTruncated, false);
+    const json = JSON.stringify(p);
+    assert.ok(!json.includes("pat@example.com") && !json.includes("+440000000000"), "no email or phone");
+  });
+
+  it("a player with no user doc still gets a profile", async () => {
+    const { db } = fixture();
+    const p = await buildPlayerProfile(db, auth, "ghost", []);
+    assert.strictEqual(p.friendsCount, null);
+    assert.strictEqual(p.reporter.account, null);
+    assert.deepStrictEqual(p.claims, []);
   });
 });
 

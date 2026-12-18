@@ -43,11 +43,17 @@ export function FlagsPanel({ flags, loading, osmState, osmError }: {
   );
 }
 
-export function ReporterPanel({ ctx, loading }: { ctx: ReporterContextDto | undefined; loading: boolean }) {
+export function ReporterPanel({ ctx, loading, title = "Reporter", onOpenPlayer }: {
+  ctx: ReporterContextDto | undefined;
+  loading: boolean;
+  title?: string;
+  /** Shows an "Open player" link to the Players view. */
+  onOpenPlayer?: (uid: string) => void;
+}) {
   if (loading || !ctx) {
     return (
       <section className="panel">
-        <h2>Reporter</h2>
+        <h2>{title}</h2>
         <p className="muted">Loading.</p>
       </section>
     );
@@ -55,7 +61,7 @@ export function ReporterPanel({ ctx, loading }: { ctx: ReporterContextDto | unde
   if (ctx.deletedAccount) {
     return (
       <section className="panel">
-        <h2>Reporter</h2>
+        <h2>{title}</h2>
         <p>The reporter deleted their account. Their reports were anonymised.</p>
       </section>
     );
@@ -64,11 +70,14 @@ export function ReporterPanel({ ctx, loading }: { ctx: ReporterContextDto | unde
   const lowTrust = ctx.trustScore < 70;
   return (
     <section className="panel" aria-labelledby="reporter-h">
-      <h2 id="reporter-h">Reporter</h2>
+      <h2 id="reporter-h">{title}</h2>
       <p className="reporter-name">
         {ctx.displayName ?? "No display name"}
         <code className="uid">{ctx.uid}</code>
         <CopyButton text={ctx.uid} label="player uid" />
+        {onOpenPlayer && (
+          <button type="button" className="link open-player" onClick={() => onOpenPlayer(ctx.uid)}>Open player</button>
+        )}
       </p>
       <dl className="facts compact">
         <dt>Account</dt>
