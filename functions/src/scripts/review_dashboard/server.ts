@@ -47,6 +47,7 @@ import type {
 } from "../../_reviewTypes";
 import type { PostboxDoc } from "../../types";
 import { ReportsStore } from "./reportsStore";
+import { statusRoutes } from "./routes/statusRoutes";
 import {
   formatHistoryCursor,
   historyOrder,
@@ -755,6 +756,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       },
     },
   ];
+
+  // Read-only admin views, each in routes/.
+  routes.push(
+    ...statusRoutes({ db, store, getConfig: getGameConfig, getClientTemplate: () => admin.remoteConfig().getTemplate() }),
+  );
 
   // ── static files ─────────────────────────────────────────────────────────
   const distReady = fs.existsSync(`${opts.staticDir}/index.html`);

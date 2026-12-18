@@ -16,6 +16,7 @@ export function TopBar({ session, view, onView, pendingCount, live, onHelp }: {
     ["queue", "Queue", pendingCount === null ? "" : String(pendingCount)],
     ["history", "History", ""],
     ["osm", "OSM edits", ""],
+    ["status", "Status", ""],
   ];
   return (
     <header className="topbar">

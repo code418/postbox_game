@@ -64,6 +64,32 @@ export interface SessionDto {
   storeReady: boolean;
 }
 
+/** GET /api/status: the dashboard's Status view (all read-only). */
+export interface OpsStatusDto {
+  generatedAtMs: number;
+  /** Why the client Remote Config template couldn't be read; its values are then null. */
+  clientTemplateError: string | null;
+  maintenance: { server: boolean; client: boolean | null };
+  scoring: {
+    pointsOverrideActive: boolean;
+    points: MonarchOptionDto[];
+    plainPoints: number;
+    claimRadiusMeters: number;
+  };
+  offline: { killed: boolean; graceHours: number; maxPerDay: number };
+  unpacked: {
+    year: number;
+    availableFrom: string;
+    availableUntil: string;
+    open: boolean;
+    enabledFlag: boolean | null;
+    notifyFlag: boolean | null;
+    built: { throughDate: string | null; generatedAtMs: number | null; players: number | null; totalClaims: number | null } | null;
+    launchPushSent: boolean;
+  };
+  reports: { listenerUp: boolean; pending: number; reviewedToday: number; oldestPendingMs: number | null };
+}
+
 /** Header figures for the queue (GET /api/reports). */
 export interface QueueStatsDto {
   /** Reports reviewed since midnight, London time. */

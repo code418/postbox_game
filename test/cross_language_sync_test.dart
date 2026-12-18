@@ -890,14 +890,16 @@ void main() {
     // (written onto each summary doc) and as the app's fallback when a summary
     // lacks the fields. The Remote Config keys are read by the app AND, for
     // the launch push, by functions/src/buildUnpacked.ts from the client
-    // template: a key renamed on one side would leave the push off forever.
+    // template (the key names live in functions/src/_config.ts, so the review
+    // dashboard can read them without loading the schedulers): a key renamed
+    // on one side would leave the push off forever.
     late String unpackedTs;
-    late String buildTs;
+    late String configTs;
     late Map<String, dynamic> templateParams;
 
     setUpAll(() {
       unpackedTs = File('functions/src/_unpacked.ts').readAsStringSync();
-      buildTs = File('functions/src/buildUnpacked.ts').readAsStringSync();
+      configTs = File('functions/src/_config.ts').readAsStringSync();
       templateParams = (jsonDecode(
               File('remoteconfig.template.json').readAsStringSync())
           as Map<String, dynamic>)['parameters'] as Map<String, dynamic>;
@@ -923,9 +925,9 @@ void main() {
     test('the launch push reads the same keys the app and template use', () {
       String tsKey(String name) {
         final v = RegExp('export const $name = "([^"]+)"')
-            .firstMatch(buildTs)
+            .firstMatch(configTs)
             ?.group(1);
-        expect(v, isNotNull, reason: '$name not found in buildUnpacked.ts');
+        expect(v, isNotNull, reason: '$name not found in _config.ts');
         return v!;
       }
 

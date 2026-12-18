@@ -184,6 +184,16 @@ select { width: auto; }
 .row.in-cluster { padding-left: 18px; box-shadow: inset 3px 0 0 var(--line-strong); }
 .row.in-cluster.is-selected { box-shadow: inset 4px 0 0 var(--gold); }
 .aerial-attribution { position: absolute; right: 0; bottom: 18px; z-index: 1000; max-width: 70%; padding: 1px 6px; background: rgb(255 255 255 / 0.8); font-size: 11px; line-height: 1.4; color: #333; pointer-events: none; }
+.view-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 16px; }
+.status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.status-card h2 { margin-bottom: 8px; }
+.status-next { padding: 8px 10px; border-left: 3px solid var(--gold); background: var(--gold-wash); }
+.points-table { border-collapse: collapse; }
+.points-table th { text-align: left; font-weight: 400; padding: 1px 12px 1px 0; }
+/* Badges on white panels (the top bar's are white on navy). */
+.panel .badge { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 12px; font-weight: 600; }
+.panel .badge-red { background: var(--red); border-color: var(--red); color: #fff; }
+.panel .badge-green { background: #e3f1e8; border-color: #b5d8c2; color: var(--green); }
 .cluster-head { padding: 6px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--gold-ink); background: var(--gold-wash); border-bottom: 1px solid var(--line); }
 .dup-check { display: block; margin: 10px 0 4px; line-height: 1.4; }
 .row-main {

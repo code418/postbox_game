@@ -9,6 +9,7 @@ import { signed } from "./format.ts";
 import { Workspace, type CentreView, type DuplicateRejection, type WorkspaceHandle } from "./components/Workspace.tsx";
 import { HistoryList, Queue, applyQueueFilters, type HistoryFilters, type QueueFilters } from "./components/Lists.tsx";
 import { OsmView } from "./components/OsmView.tsx";
+import { StatusView } from "./components/StatusView.tsx";
 import { BatchRejectDialog, HelpDialog, TopBar, Toasts, type Toast } from "./components/Chrome.tsx";
 import { createLatestGate, pruneBatch, summariseBatchResults } from "./queue.ts";
 import { clusterOf, findClusters, orderByCluster } from "./clusters.ts";
@@ -286,10 +287,10 @@ function Dashboard({ session }: { session: SessionDto }) {
         if (view === "queue" && batch.size > 0) setBatchOpen(true);
         return;
       case "centreView":
-        if (view !== "osm") setCentre((c) => nextCentre(c, session.aerialAvailable));
+        if (view === "queue" || view === "history") setCentre((c) => nextCentre(c, session.aerialAvailable));
         return;
       default:
-        if (view !== "osm") workspace.current?.run(cmd);
+        if (view === "queue" || view === "history") workspace.current?.run(cmd);
     }
   };
   const dispatchRef = useRef(dispatch);
@@ -333,6 +334,8 @@ function Dashboard({ session }: { session: SessionDto }) {
       <TopBar session={session} view={view} onView={setView} pendingCount={pending?.length ?? null} live={live} onHelp={() => setHelp(true)} />
       {view === "osm" ? (
         <OsmView notify={(text) => toast({ text, tone: "ok" })} reportsVersion={reportsVersion} />
+      ) : view === "status" ? (
+        <StatusView />
       ) : (
         <div className="panes">
           {view === "queue" ? (

@@ -8167,6 +8167,7 @@ import {
   parseViewportQuery,
   tileUrlTemplate,
 } from "../_imagery";
+import { loadOpsStatus } from "../_opsStatus";
 import { ReportsStore, type StoreEvent } from "../scripts/review_dashboard/reportsStore";
 import {
   toSummary,
@@ -8483,6 +8484,76 @@ describe("review dashboard live updates", () => {
     await started;
     assert.strictEqual(seen.length, 2);
     store.stop();
+  });
+});
+
+describe("_opsStatus (review dashboard Status view)", () => {
+  const config = {
+    claimRadiusMeters: 30,
+    pointsOverride: null,
+    offlineClaimsKilled: false,
+    offlineGraceHours: 36,
+    maxOfflineClaimsPerDay: 20,
+    maintenanceMode: false,
+  };
+  const template = (flags: Record<string, string>) => ({
+    parameters: Object.fromEntries(Object.entries(flags).map(([k, v]) => [k, { defaultValue: { value: v } }])),
+  });
+  /** A db with just the docs the status reads. */
+  const docsDb = (docs: Record<string, Record<string, unknown>>) =>
+    ({
+      collection: (c: string) => ({
+        doc: (id: string) => ({
+          get: async () => ({ exists: `${c}/${id}` in docs, data: () => docs[`${c}/${id}`] }),
+        }),
+      }),
+    }) as unknown as import("firebase-admin").firestore.Firestore;
+  const reports = { listenerUp: true, pending: 4, reviewedToday: 2, oldestPendingMs: 123 };
+
+  it("on the recap's opening day: built, flags off, push not yet sent", async () => {
+    const now = Date.UTC(2026, 11, 19, 9);
+    const db = docsDb({
+      "unpacked/2026": { players: 21, totalClaims: 3489, throughDate: "2026-12-18", generatedAt: admin.firestore.Timestamp.fromMillis(now - 3600_000) },
+      "notificationState/unpacked": { sentYears: [2025] },
+    });
+    const s = await loadOpsStatus(db, async () => template({ maintenance_mode: "false", unpacked_enabled: "false", unpacked_notify_enabled: "false" }), config, reports, now);
+    assert.deepStrictEqual(s.unpacked, {
+      year: 2026,
+      availableFrom: "2026-12-19",
+      availableUntil: "2027-01-15",
+      open: true,
+      enabledFlag: false,
+      notifyFlag: false,
+      built: { throughDate: "2026-12-18", generatedAtMs: now - 3600_000, players: 21, totalClaims: 3489 },
+      launchPushSent: false,
+    });
+    assert.deepStrictEqual(s.maintenance, { server: false, client: false });
+    assert.deepStrictEqual(s.reports, reports);
+    assert.strictEqual(s.scoring.claimRadiusMeters, 30);
+    assert.strictEqual(s.scoring.pointsOverrideActive, false);
+    assert.strictEqual(s.scoring.points.find((p) => p.key === "VR")?.points, 7);
+    assert.deepStrictEqual(s.offline, { killed: false, graceHours: 36, maxPerDay: 20 });
+  });
+
+  it("in January it reports last year's recap; mid-year, this year's not-yet-built one", async () => {
+    const jan = await loadOpsStatus(docsDb({ "notificationState/unpacked": { sentYears: [2026] } }), async () => template({ unpacked_enabled: "true" }), config, reports, Date.UTC(2027, 0, 5));
+    assert.strictEqual(jan.unpacked.year, 2026);
+    assert.strictEqual(jan.unpacked.open, true);
+    assert.strictEqual(jan.unpacked.enabledFlag, true);
+    assert.strictEqual(jan.unpacked.launchPushSent, true);
+    assert.strictEqual(jan.unpacked.built, null, "no summary doc");
+    const june = await loadOpsStatus(docsDb({}), async () => template({}), config, reports, Date.UTC(2027, 5, 1));
+    assert.strictEqual(june.unpacked.year, 2027);
+    assert.strictEqual(june.unpacked.open, false);
+  });
+
+  it("reads maintenance from both templates, and survives an unreadable client template", async () => {
+    const s = await loadOpsStatus(docsDb({}), async () => template({ maintenance_mode: "true" }), { ...config, maintenanceMode: true }, reports, Date.UTC(2026, 11, 1));
+    assert.deepStrictEqual(s.maintenance, { server: true, client: true });
+    const broken = await loadOpsStatus(docsDb({}), async () => { throw new Error("denied"); }, config, reports, Date.UTC(2026, 11, 1));
+    assert.strictEqual(broken.clientTemplateError, "denied");
+    assert.strictEqual(broken.maintenance.client, null);
+    assert.strictEqual(broken.unpacked.enabledFlag, null);
   });
 });
 

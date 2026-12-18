@@ -6,6 +6,7 @@ import type {
   BatchItemResultDto,
   CypherImpactDto,
   ImageryDto,
+  OpsStatusDto,
   QueueStatsDto,
   OsmBatchDto,
   OsmNearbyDto,
@@ -113,6 +114,7 @@ export const api = {
   osmNearby: (id: string, radius = 150) => json<OsmNearbyDto>("GET", `${r(id)}/osm-nearby?radius=${radius}`),
   streetView: (id: string) => json<StreetViewDto>("GET", `${r(id)}/streetview`),
   imagery: () => json<ImageryDto>("GET", "/api/imagery"),
+  status: () => json<OpsStatusDto>("GET", "/api/status"),
   imageryAttribution: (v: { zoom: number; north: number; south: number; east: number; west: number }) =>
     json<{ copyright: string }>("GET", `/api/imagery/attribution?${new URLSearchParams(Object.entries(v).map(([k, n]) => [k, String(n)]))}`),
   impact: (id: string, finalMonarch: string) => json<CypherImpactDto>("GET", `${r(id)}/impact?finalMonarch=${encodeURIComponent(finalMonarch)}`),

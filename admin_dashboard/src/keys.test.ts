@@ -40,6 +40,7 @@ test("g prefix switches views and swallows anything else", () => {
   assert.deepEqual(keyToCommand(k("h"), "idle", true), { type: "view", view: "history" });
   assert.deepEqual(keyToCommand(k("o"), "idle", true), { type: "view", view: "osm" });
   assert.deepEqual(keyToCommand(k("q"), "idle", true), { type: "view", view: "queue" });
+  assert.deepEqual(keyToCommand(k("s"), "idle", true), { type: "view", view: "status" });
   assert.equal(keyToCommand(k("a"), "idle", true), null);
 });
 
