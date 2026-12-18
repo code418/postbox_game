@@ -22,6 +22,7 @@ import { previewCypherImpact } from "../../_cypherImpact";
 import { assessOsmNodes, buildMapContext, buildReporterContext, CONTEXT_RADIUS_M, toMs, type StoredReport } from "../../_reportContext";
 import { OverpassClient, clampOverpassRadius } from "../../_overpass";
 import { StreetViewClient, describeStreetView } from "../../_streetView";
+import { ImageryClient, parseViewportQuery } from "../../_imagery";
 import { queryPostboxesNear } from "../../_postboxQuery";
 import { buildOsmChangeBatch, fetchOsmNodeResult, type OsmNodeResult } from "../../_osmChange";
 import {
@@ -37,6 +38,7 @@ import { metresBetween } from "../../_routePlanner";
 import { getLatLng } from "../../_geo";
 import type {
   BatchItemResultDto,
+  ImageryDto,
   OsmBatchDto,
   OsmNearbyDto,
   ReportSummaryDto,
@@ -214,6 +216,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   const overpass = new OverpassClient();
   const streetView = opts.mapsKey === null ? null : new StreetViewClient(opts.mapsKey);
+  const imagery = opts.mapsKey === null ? null : new ImageryClient(opts.mapsKey);
   const origins = allowedOrigins(opts.port, opts.devPort);
   let reviewerCheckedAt = Date.now();
 
@@ -329,6 +332,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           referenceMax: REVIEW_LIMITS.referenceMax,
           rejectPresets: [...REJECT_PRESETS],
           duplicateNotes: { ...DUPLICATE_REJECT_NOTES },
+          aerialAvailable: imagery !== null,
           storeReady: store.ready,
         };
         sendJson(res, 200, body);
@@ -474,6 +478,24 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (!anchor) throw new HttpError(409, "failed-precondition", "This report has no location to look at");
         const body: StreetViewDto = describeStreetView(anchor, opts.mapsKey, streetView ? await streetView.lookup(anchor) : null);
         sendJson(res, 200, body);
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/api\/imagery$/,
+      handler: async ({ res }) => {
+        const body: ImageryDto = imagery === null ? { status: "not_configured" } : { status: "ok", ...(await imagery.tiles()) };
+        sendJson(res, 200, body);
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/api\/imagery\/attribution$/,
+      handler: async ({ res, query }) => {
+        if (imagery === null) throw new HttpError(409, "failed-precondition", "No GOOGLE_MAPS_API_KEY, so there's no aerial imagery");
+        const viewport = parseViewportQuery((k) => query.get(k));
+        if (viewport === null) throw new HttpError(400, "invalid-argument", "Bad viewport");
+        sendJson(res, 200, await imagery.attribution(viewport));
       },
     },
     {

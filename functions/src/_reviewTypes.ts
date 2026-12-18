@@ -57,6 +57,8 @@ export interface SessionDto {
   noteMax: number;
   referenceMax: number;
   rejectPresets: string[];
+  /** GOOGLE_MAPS_API_KEY is set, so the map can offer aerial imagery. */
+  aerialAvailable: boolean;
   /** Notes for rejecting the rest of a duplicate cluster (see clusters.ts). */
   duplicateNotes: { spot: string; box: string };
   storeReady: boolean;
@@ -227,6 +229,16 @@ export interface OsmNearbyDto {
 
 /** Google Street View at a report's spot (missing box: the reported
  *  position; cypher: the box). mapsUrl always opens Google Maps in a tab. */
+/** Aerial tiles (Google Map Tiles API, 2D satellite) for the report map. */
+export type ImageryDto =
+  | { status: "not_configured" }
+  | {
+      status: "ok";
+      /** Leaflet {z}/{x}/{y} template; carries the session and the key. */
+      tileUrl: string;
+      expiresAtMs: number;
+    };
+
 export type StreetViewDto =
   | {
       status: "ok";

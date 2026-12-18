@@ -7715,6 +7715,76 @@ describe("_streetView", () => {
   });
 });
 
+describe("_imagery (aerial map tiles)", () => {
+  it("builds the session request and the Leaflet tile template", () => {
+    const req = buildCreateSessionRequest("K");
+    assert.strictEqual(req.url, "https://tile.googleapis.com/v1/createSession?key=K");
+    assert.deepStrictEqual(req.body, { mapType: "satellite", language: "en-GB", region: "GB" });
+    assert.strictEqual(tileUrlTemplate("S1", "K"), "https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=S1&key=K");
+  });
+  it("parses a session and refuses an error answer", () => {
+    const s = parseImagerySession({ session: "S1", expiry: "1700000000", tileWidth: 256, imageFormat: "jpeg" });
+    assert.deepStrictEqual(s, { session: "S1", expiresAtMs: 1700000000_000 });
+    assert.throws(
+      () => parseImagerySession({ error: { code: 403, message: "Map Tiles API has not been used in project", status: "PERMISSION_DENIED" } }),
+      (e: unknown) => e instanceof ImageryError && /Map Tiles API/.test(e.message) && /GOOGLE_MAPS_API_KEY/.test(e.message),
+    );
+    assert.throws(() => parseImagerySession({ expiry: "1" }), ImageryError);
+  });
+  it("builds the viewport (attribution) request and reads its copyright", () => {
+    const url = buildViewportUrl("S1", "K", { zoom: 18, north: 51.51, south: 51.5, east: -0.11, west: -0.12 });
+    assert.strictEqual(url, "https://tile.googleapis.com/tile/v1/viewport?session=S1&key=K&zoom=18&north=51.51&south=51.5&east=-0.11&west=-0.12");
+    assert.deepStrictEqual(parseViewport({ copyright: "Imagery ©2026 Airbus, Maxar", maxZoomRects: [] }), { copyright: "Imagery ©2026 Airbus, Maxar" });
+    assert.deepStrictEqual(parseViewport({}), { copyright: "" });
+  });
+  it("reuses a session until shortly before it expires", async () => {
+    let t = 1_000_000;
+    const calls: string[] = [];
+    const client = new ImageryClient("K", async (url, init) => {
+      calls.push(`${init.method} ${url}`);
+      if (url.includes("createSession")) {
+        return { ok: true, status: 200, json: async () => ({ session: `S${calls.length}`, expiry: String(Math.floor((t + 3 * 3600_000) / 1000)) }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ copyright: "Imagery ©Google" }) };
+    }, () => t);
+    const a = await client.tiles();
+    const b = await client.tiles();
+    assert.strictEqual(a.tileUrl, b.tileUrl);
+    assert.strictEqual(calls.filter((c) => c.includes("createSession")).length, 1);
+    assert.ok(calls[0].startsWith("POST "));
+    t += 2.5 * 3600_000; // inside the last hour of the session's life
+    const c = await client.tiles();
+    assert.notStrictEqual(c.tileUrl, a.tileUrl, "a fresh session");
+    const attr = await client.attribution({ zoom: 18, north: 1, south: 0, east: 1, west: 0 });
+    assert.strictEqual(attr.copyright, "Imagery ©Google");
+  });
+  it("reports an unreachable or failing tile service as ImageryError", async () => {
+    const down = new ImageryClient("K", async () => { throw new Error("down"); });
+    await assert.rejects(() => down.tiles(), (e: unknown) => e instanceof ImageryError && /unreachable/.test(e.message));
+    const http = new ImageryClient("K", async () => ({ ok: false, status: 403, json: async () => ({ error: { message: "API key not valid" } }) }));
+    await assert.rejects(() => http.tiles(), (e: unknown) => e instanceof ImageryError && /API key not valid/.test(e.message));
+  });
+  it("validates the attribution viewport from the query string", () => {
+    const q = (o: Record<string, string>) => (k: string) => o[k] ?? null;
+    assert.deepStrictEqual(
+      parseViewportQuery(q({ zoom: "18", north: "51.51", south: "51.5", east: "-0.11", west: "-0.12" })),
+      { zoom: 18, north: 51.51, south: 51.5, east: -0.11, west: -0.12 },
+    );
+    assert.strictEqual(parseViewportQuery(q({ zoom: "18", north: "51.51", south: "51.5", east: "-0.11" })), null, "missing west");
+    assert.strictEqual(parseViewportQuery(q({ zoom: "18.5", north: "1", south: "0", east: "1", west: "0" })), null, "fractional zoom");
+    assert.strictEqual(parseViewportQuery(q({ zoom: "30", north: "1", south: "0", east: "1", west: "0" })), null, "zoom out of range");
+    assert.strictEqual(parseViewportQuery(q({ zoom: "10", north: "95", south: "0", east: "1", west: "0" })), null, "latitude out of range");
+    assert.strictEqual(parseViewportQuery(q({ zoom: "10", north: "0", south: "1", east: "1", west: "0" })), null, "north below south");
+    assert.strictEqual(parseViewportQuery(q({ zoom: "10", north: "1", south: "0", east: "x", west: "0" })), null);
+  });
+  it("an ImageryError reaches the dashboard as a 502", () => {
+    assert.strictEqual(toHttpError(new ImageryError("x")).status, 502);
+  });
+  it("the page CSP lets the aerial tiles load", () => {
+    assert.match(PAGE_CSP, /img-src [^;]*https:\/\/tile\.googleapis\.com/);
+  });
+});
+
 describe("previewCypherImpact", () => {
   const claims = (n: number, uid: string, points: number, monarch?: string) =>
     Object.fromEntries(Array.from({ length: n }, (_, i) => [
@@ -8087,6 +8157,16 @@ import {
   PAGE_CSP,
 } from "../scripts/review_dashboard/_security";
 import { HttpError, toHttpError, matchRoute, requireId, requireIds, formatSseEvent, type Route } from "../scripts/review_dashboard/_http";
+import {
+  buildCreateSessionRequest,
+  buildViewportUrl,
+  ImageryClient,
+  ImageryError,
+  parseImagerySession,
+  parseViewport,
+  parseViewportQuery,
+  tileUrlTemplate,
+} from "../_imagery";
 import { ReportsStore, type StoreEvent } from "../scripts/review_dashboard/reportsStore";
 import {
   toSummary,

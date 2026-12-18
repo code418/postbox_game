@@ -21,8 +21,8 @@ export type Command =
   | { type: "focusReference" }
   | { type: "photos" }
   | { type: "osmLayer" }
-  /** Switch the centre pane between the map and Street View. */
-  | { type: "streetView" }
+  /** Cycle the centre pane: map, aerial (when available), Street View. */
+  | { type: "centreView" }
   | { type: "openEditor" }
   | { type: "goPrefix" }
   | { type: "view"; view: View }
@@ -86,7 +86,7 @@ export function keyToCommand(input: KeyInput, mode: DecisionMode, goPending: boo
     case "o":
       return { type: "osmLayer" };
     case "v":
-      return { type: "streetView" };
+      return { type: "centreView" };
     case "e":
       return { type: "openEditor" };
     case "g":
@@ -118,7 +118,7 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; keys: ReadonlyArray<[stri
       ["k or ↑", "Previous report"],
       ["p", "Open photos"],
       ["o", "Show live OSM post boxes on the map"],
-      ["v", "Switch between the map and Street View"],
+      ["v", "Cycle the map, aerial imagery and Street View"],
       ["e", "Open this spot in the iD editor"],
       ["g then q, h or o", "Queue, history or OSM edits"],
       ["?", "This list"],
@@ -145,3 +145,13 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; keys: ReadonlyArray<[stri
     ],
   },
 ];
+
+/** What the report's centre pane shows above the photos. */
+export type CentreView = "map" | "aerial" | "street";
+
+/** The view after `current` when v is pressed. */
+export function nextCentre(current: CentreView, aerialAvailable: boolean): CentreView {
+  if (current === "map") return aerialAvailable ? "aerial" : "street";
+  if (current === "aerial") return "street";
+  return "map";
+}

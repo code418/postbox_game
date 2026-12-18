@@ -106,7 +106,8 @@ export function isAllowedPhotoType(contentType: string | undefined): boolean {
 export const PAGE_CSP = [
   "default-src 'self'",
   "script-src 'self'",
-  "img-src 'self' blob: data: https://tile.openstreetmap.org",
+  // OSM map tiles, and Google's aerial tiles (_imagery.ts).
+  "img-src 'self' blob: data: https://tile.openstreetmap.org https://tile.googleapis.com",
   "style-src 'self' 'unsafe-inline'",
   // Vite inlines small font files as data: URLs.
   "font-src 'self' data:",

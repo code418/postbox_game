@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keyToCommand, type KeyInput } from "./keys.ts";
+import { keyToCommand, nextCentre, type KeyInput } from "./keys.ts";
 
 const k = (key: string, extra: Partial<KeyInput> = {}): KeyInput => ({
   key, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, inTextField: false, ...extra,
@@ -54,7 +54,7 @@ test("letters", () => {
   assert.deepEqual(keyToCommand(k("r"), "accept", false), { type: "stageReject" });
   assert.deepEqual(keyToCommand(k("R", { shiftKey: true }), "idle", false), { type: "batchReject" });
   assert.deepEqual(keyToCommand(k("x"), "idle", false), { type: "toggleBatch" });
-  assert.deepEqual(keyToCommand(k("v"), "accept", false), { type: "streetView" });
+  assert.deepEqual(keyToCommand(k("v"), "accept", false), { type: "centreView" });
   assert.equal(keyToCommand(k("v", { inTextField: true }), "accept", false), null);
   assert.deepEqual(keyToCommand(k("?", { shiftKey: true }), "idle", false), { type: "help" });
   assert.equal(keyToCommand(k("z"), "idle", false), null);
@@ -67,4 +67,12 @@ test("Caps Lock doesn't change what a letter does", () => {
   assert.deepEqual(keyToCommand(k("H"), "idle", true), { type: "view", view: "history" });
   // Caps Lock plus Shift gives a lower-case key with Shift held: still batch reject.
   assert.deepEqual(keyToCommand(k("r", { shiftKey: true }), "idle", false), { type: "batchReject" });
+});
+
+test("v cycles map, aerial and Street View, skipping aerial without a key", () => {
+  assert.equal(nextCentre("map", true), "aerial");
+  assert.equal(nextCentre("aerial", true), "street");
+  assert.equal(nextCentre("street", true), "map");
+  assert.equal(nextCentre("map", false), "street");
+  assert.equal(nextCentre("aerial", false), "street", "a stale aerial choice still moves on");
 });

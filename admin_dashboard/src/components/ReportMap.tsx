@@ -1,5 +1,6 @@
-import { Fragment } from "react";
-import { Circle, CircleMarker, MapContainer, Polyline, Popup, TileLayer, Tooltip } from "react-leaflet";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Circle, CircleMarker, MapContainer, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
+import { api } from "../api.ts";
 import type { MapContextDto, OsmNearbyNodeDto } from "../../../functions/src/_reviewTypes";
 import { cypherName } from "../monarchs.ts";
 import { metres } from "../format.ts";
@@ -18,11 +19,46 @@ const C = {
 interface Props {
   map: MapContextDto;
   osmNodes: ReadonlyArray<OsmNearbyNodeDto> | null;
+  /** Google aerial tiles instead of OSM, or null for the street map. */
+  aerialTileUrl?: string | null;
+}
+
+/** Google's copyright line for the aerial imagery in view, refreshed as the
+ *  map moves. Rendered as text, never HTML: it comes from Google. */
+function AerialAttribution() {
+  const map = useMap();
+  const [copyright, setCopyright] = useState("");
+  const timer = useRef<number | null>(null);
+  const seq = useRef(0);
+  const refresh = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const b = map.getBounds();
+      const mine = ++seq.current;
+      api
+        .imageryAttribution({ zoom: Math.round(map.getZoom()), north: b.getNorth(), south: b.getSouth(), east: b.getEast(), west: b.getWest() })
+        .then((r) => mine === seq.current && setCopyright(r.copyright), () => undefined);
+    }, 400);
+  };
+  useMapEvents({ moveend: refresh });
+  useEffect(() => {
+    refresh();
+    return () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    };
+    // Once on mount; later refreshes come from moveend.
+  }, []);
+  return (
+    <div className="aerial-attribution">
+      <strong>Google</strong>
+      {copyright && <span> {copyright}</span>}
+    </div>
+  );
 }
 
 /** Everything around a report. Popups and tooltips are React children, never
  *  HTML strings: OSM tags, references and ids are untrusted text. */
-export function ReportMap({ map, osmNodes }: Props) {
+export function ReportMap({ map, osmNodes, aerialTileUrl = null }: Props) {
   const firstPhoto = map.photos.find((p) => p.exifLat !== null && p.exifLng !== null);
   const centre = map.anchor ?? (firstPhoto ? { lat: firstPhoto.exifLat as number, lng: firstPhoto.exifLng as number } : null);
   if (!centre) return <div className="map map-empty">No location to show: the box this report is about no longer exists.</div>;
@@ -30,11 +66,19 @@ export function ReportMap({ map, osmNodes }: Props) {
   return (
     <div className="map-wrap">
       <MapContainer className="map" center={[centre.lat, centre.lng]} zoom={18} maxZoom={19} scrollWheelZoom>
-        <TileLayer
-          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-          maxZoom={19}
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        />
+        {aerialTileUrl ? (
+          <>
+            <TileLayer key="aerial" url={aerialTileUrl} maxZoom={19} />
+            <AerialAttribution />
+          </>
+        ) : (
+          <TileLayer
+            key="osm"
+            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            maxZoom={19}
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          />
+        )}
         {map.anchor && (
           <>
             <Circle center={[map.anchor.lat, map.anchor.lng]} radius={map.radiusM} pathOptions={{ color: C.navy, weight: 1, opacity: 0.25, fill: false }} />

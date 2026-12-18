@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReportSummaryDto, ReviewReportResult, SessionDto } from "../../functions/src/_reviewTypes";
 import { ApiError, api, fetchBlob, loadToken, saveFile } from "./api.ts";
 import { cached, invalidate, useLiveEvents, useResource } from "./hooks.ts";
-import { keyToCommand, type Command, type View } from "./keys.ts";
+import { keyToCommand, nextCentre, type Command, type View } from "./keys.ts";
 import type { DecisionState } from "./decision.ts";
 import { cypherName } from "./monarchs.ts";
 import { signed } from "./format.ts";
@@ -277,8 +277,8 @@ function Dashboard({ session }: { session: SessionDto }) {
       case "batchReject":
         if (view === "queue" && batch.size > 0) setBatchOpen(true);
         return;
-      case "streetView":
-        if (view !== "osm") setCentre((c) => (c === "map" ? "street" : "map"));
+      case "centreView":
+        if (view !== "osm") setCentre((c) => nextCentre(c, session.aerialAvailable));
         return;
       default:
         if (view !== "osm") workspace.current?.run(cmd);

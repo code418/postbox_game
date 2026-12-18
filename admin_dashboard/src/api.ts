@@ -5,6 +5,7 @@
 import type {
   BatchItemResultDto,
   CypherImpactDto,
+  ImageryDto,
   OsmBatchDto,
   OsmNearbyDto,
   ReportContextDto,
@@ -107,6 +108,9 @@ export const api = {
   context: (id: string) => json<ReportContextDto>("GET", `${r(id)}/context`),
   osmNearby: (id: string, radius = 150) => json<OsmNearbyDto>("GET", `${r(id)}/osm-nearby?radius=${radius}`),
   streetView: (id: string) => json<StreetViewDto>("GET", `${r(id)}/streetview`),
+  imagery: () => json<ImageryDto>("GET", "/api/imagery"),
+  imageryAttribution: (v: { zoom: number; north: number; south: number; east: number; west: number }) =>
+    json<{ copyright: string }>("GET", `/api/imagery/attribution?${new URLSearchParams(Object.entries(v).map(([k, n]) => [k, String(n)]))}`),
   impact: (id: string, finalMonarch: string) => json<CypherImpactDto>("GET", `${r(id)}/impact?finalMonarch=${encodeURIComponent(finalMonarch)}`),
   review: (id: string, body: ReviewRequestDto) => json<ReviewReportResult>("POST", `${r(id)}/review`, body),
   /** Puts a rejected report back in the queue. */

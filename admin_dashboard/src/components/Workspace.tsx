@@ -3,7 +3,7 @@ import type { ReportSummaryDto, ReviewReportResult, SessionDto } from "../../../
 import { api } from "../api.ts";
 import { useResource } from "../hooks.ts";
 import { buildReviewRequest, confirmBlocker, impactParam, initialDecision, type DecisionState } from "../decision.ts";
-import type { Command, DecisionMode } from "../keys.ts";
+import type { CentreView, Command, DecisionMode } from "../keys.ts";
 import { cypherForDigit, cypherName } from "../monarchs.ts";
 import { coords, dateTime, idEditorUrl, metres, relativeTime } from "../format.ts";
 import { ReportMap } from "./ReportMap.tsx";
@@ -13,8 +13,7 @@ import { DecisionPanel } from "./DecisionPanel.tsx";
 import { FlagsPanel, ImpactPanel, OutcomePanel, ReporterPanel } from "./Panels.tsx";
 import type { ReportCluster } from "../clusters.ts";
 
-/** What the centre pane shows above the photos. */
-export type CentreView = "map" | "street";
+export type { CentreView } from "../keys.ts";
 
 /** Reports to reject as duplicates once an accept has succeeded. */
 export interface DuplicateRejection {
@@ -67,6 +66,10 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
   const [rejectOthers, setRejectOthers] = useState(cluster?.kind === "spot");
   const noteRef = useRef<HTMLInputElement>(null);
   const referenceRef = useRef<HTMLInputElement>(null);
+
+  // Aerial tiles: one session for the whole dashboard, fetched on first use.
+  const imagery = useResource(centre === "aerial" ? "imagery" : null, api.imagery);
+  const aerialTileUrl = centre === "aerial" && imagery.data?.status === "ok" && imagery.data.expiresAtMs > Date.now() ? imagery.data.tileUrl : null;
 
   const param = summary.type === "wrong_cypher" && !readOnly ? impactParam(decision.cypher) : null;
   const impact = useResource(param !== null ? `impact:${id}:${param}` : null, () => api.impact(id, param as string));
@@ -194,13 +197,19 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
 
         <div className="centre-tools">
           <div className="seg" role="group" aria-label="Show">
-            {(["map", "street"] as const).map((v) => (
+            {(session.aerialAvailable ? (["map", "aerial", "street"] as const) : (["map", "street"] as const)).map((v) => (
               <button key={v} type="button" aria-pressed={centre === v} className={centre === v ? "is-on" : undefined} onClick={() => onCentre(v)}>
-                {v === "map" ? "Map" : "Street View"}
+                {v === "map" ? "Map" : v === "aerial" ? "Aerial" : "Street View"}
               </button>
             ))}
           </div>
           <span className="muted small">Switch with <kbd>v</kbd></span>
+          {centre === "aerial" && imagery.error && (
+            <span className="error-line small">
+              Couldn't load aerial imagery: {imagery.error.message}{" "}
+              <button type="button" className="link" onClick={imagery.reload}>Try again</button>
+            </span>
+          )}
         </div>
 
         {centre === "street" ? (
@@ -208,7 +217,7 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
         ) : ctx.error ? (
           <p className="error-line">Couldn't load the map context: {ctx.error.message}</p>
         ) : ctx.data ? (
-          <ReportMap map={ctx.data.map} osmNodes={osm.data?.nodes ?? null} />
+          <ReportMap map={ctx.data.map} osmNodes={osm.data?.nodes ?? null} aerialTileUrl={aerialTileUrl} />
         ) : (
           <div className="map map-empty">Loading the map.</div>
         )}
