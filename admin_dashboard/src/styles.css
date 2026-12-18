@@ -168,6 +168,9 @@ select { width: auto; }
 /* ── lists ────────────────────────────────────────────────────────────── */
 
 .list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 12px 6px; }
+.search-box { flex: 1 1 100%; min-width: 0; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); font: inherit; }
+.copy-button { margin-left: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--muted); font: 600 11px/18px var(--font); vertical-align: middle; }
+.copy-button:hover { color: var(--ink); border-color: var(--line-strong); }
 .list-count { padding: 0 12px 8px; margin: 0; border-bottom: 1px solid var(--line); }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
 .seg button { border: 0; border-radius: 0; padding: 5px 10px; font-weight: 600; }

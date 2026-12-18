@@ -8176,6 +8176,8 @@ import {
   isOsmPending,
   formatHistoryCursor,
   parseHistoryCursor,
+  matchesHistorySearch,
+  queueStats,
   type HistoryCursor,
 } from "../scripts/review_dashboard/_dto";
 import { parseDashboardArgs, chooseToken, mapsKeyFromEnv } from "../scripts/review_dashboard/main";
@@ -8368,6 +8370,37 @@ describe("review dashboard _dto", () => {
     assert.strictEqual(parseHistoryCursor("12"), null, "the old bare-ms cursor is refused, not misread");
     assert.strictEqual(parseHistoryCursor("x:abc"), null);
     assert.strictEqual(parseHistoryCursor("5:"), null);
+  });
+  it("history search matches ids, reporter, box and reference, ignoring case and spaces", () => {
+    const r = rep("AbC123", { type: "wrong_cypher", status: "accepted", reporterUid: "uid-77", postboxId: "osm_555", finalReference: "SW1A 1AA", reviewedAt: ts(5) });
+    const names = new Map([["uid-77", "Pat Postie"]]);
+    for (const q of ["abc1", "uid-77", "pat post", "osm_555", "sw1a1aa", "SW1A 1"]) {
+      assert.strictEqual(matchesHistorySearch(r, q, names), true, q);
+    }
+    assert.strictEqual(matchesHistorySearch(r, "nobody", names), false);
+    assert.strictEqual(matchesHistorySearch(r, "   ", names), true, "a blank search matches everything");
+  });
+  it("selectHistory applies the search before paging", () => {
+    const all = [
+      rep("a1", { type: "missing_postbox", status: "rejected", reporterUid: "u1", reviewedAt: ts(30) }),
+      rep("a2", { type: "missing_postbox", status: "rejected", reporterUid: "u2", reviewedAt: ts(20) }),
+      rep("a3", { type: "missing_postbox", status: "rejected", reporterUid: "u1", reviewedAt: ts(10) }),
+    ];
+    const p = selectHistory(all, { status: "all", type: "all", before: null, limit: 1, search: "u1" });
+    assert.deepStrictEqual(p.reports.map((r) => r.id), ["a1"]);
+    const p2 = selectHistory(all, { status: "all", type: "all", before: p.nextBefore, limit: 1, search: "u1" });
+    assert.deepStrictEqual(p2.reports.map((r) => r.id), ["a3"]);
+  });
+  it("queue stats: reviewed today (London) and the oldest wait", () => {
+    const now = Date.UTC(2026, 11, 18, 12);
+    const all = [
+      rep("p1", { type: "missing_postbox", status: "pending", createdAt: ts(Date.UTC(2026, 11, 10)) }),
+      rep("p2", { type: "missing_postbox", status: "pending", createdAt: ts(Date.UTC(2026, 11, 15)) }),
+      rep("t1", { type: "missing_postbox", status: "rejected", reviewedAt: ts(Date.UTC(2026, 11, 18, 0, 30)) }),
+      rep("y1", { type: "missing_postbox", status: "accepted", reviewedAt: ts(Date.UTC(2026, 11, 17, 23, 30)) }),
+    ];
+    assert.deepStrictEqual(queueStats(all, now), { reviewedToday: 1, oldestPendingMs: Date.UTC(2026, 11, 10) });
+    assert.deepStrictEqual(queueStats([], now), { reviewedToday: 0, oldestPendingMs: null });
   });
   it("an accepted report is OSM-pending until uploaded or skipped", () => {
     assert.strictEqual(isOsmPending(rep("a", { status: "accepted" })), true);

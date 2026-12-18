@@ -64,6 +64,13 @@ export interface SessionDto {
   storeReady: boolean;
 }
 
+/** Header figures for the queue (GET /api/reports). */
+export interface QueueStatsDto {
+  /** Reports reviewed since midnight, London time. */
+  reviewedToday: number;
+  oldestPendingMs: number | null;
+}
+
 export interface ReportSummaryDto {
   id: string;
   type: ReportType;

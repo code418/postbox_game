@@ -6,6 +6,7 @@ import type {
   BatchItemResultDto,
   CypherImpactDto,
   ImageryDto,
+  QueueStatsDto,
   OsmBatchDto,
   OsmNearbyDto,
   ReportContextDto,
@@ -92,16 +93,19 @@ export interface HistoryParams {
   /** The opaque cursor the previous page returned. */
   before: string | null;
   limit?: number;
+  /** Free-text search: report id, reporter, postbox or reference. */
+  search?: string;
 }
 
 export const api = {
   session: () => json<SessionDto>("GET", "/api/session"),
   /** The live-update stream (server-sent events); read its body as text. */
   events: (signal: AbortSignal) => raw("GET", "/api/events", undefined, signal),
-  pending: () => json<{ reports: ReportSummaryDto[] }>("GET", "/api/reports?status=pending"),
+  pending: () => json<{ reports: ReportSummaryDto[]; stats: QueueStatsDto }>("GET", "/api/reports?status=pending"),
   history: (p: HistoryParams) => {
     const q = new URLSearchParams({ status: p.status, type: p.type, limit: String(p.limit ?? 50) });
     if (p.before !== null) q.set("before", p.before);
+    if (p.search && p.search.trim() !== "") q.set("q", p.search.trim());
     return json<{ reports: ReportSummaryDto[]; nextBefore: string | null }>("GET", `/api/reports/history?${q}`);
   },
   detail: (id: string) => json<ReportDetailDto>("GET", r(id)),

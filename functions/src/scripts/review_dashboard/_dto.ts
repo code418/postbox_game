@@ -2,6 +2,7 @@
 
 import { toMs, postboxInfo, type StoredReport } from "../../_reportContext";
 import { getLatLng } from "../../_geo";
+import { getLondonDayOf } from "../../_dateUtils";
 import type { OsmStatus, ReportDetailDto, ReportSummaryDto } from "../../_reviewTypes";
 import type { PostboxDoc } from "../../types";
 
@@ -126,6 +127,22 @@ export interface HistoryQuery {
   /** Only rows after this one in history order: the paging cursor. */
   before: HistoryCursor | null;
   limit: number;
+  /** Free-text search (see matchesHistorySearch); null or blank = everything. */
+  search?: string | null;
+}
+
+/** Lower case, no spaces: "SW1A 1AA" and "sw1a1aa" match. */
+const squash = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+
+/** Does a reviewed report match the History search box? It looks at the
+ *  report id, the reporter's uid and display name, the postbox id and the
+ *  suggested and final references. */
+export function matchesHistorySearch(r: StoredReport, search: string, names: ReadonlyMap<string, string | null>): boolean {
+  const q = squash(search);
+  if (q === "") return true;
+  const d = r.data;
+  const fields = [r.id, d.reporterUid, names.get(d.reporterUid) ?? null, d.postboxId, d.finalReference, d.suggestedReference];
+  return fields.some((f) => typeof f === "string" && squash(f).includes(q));
 }
 
 /** True when `r` comes after the cursor row in history order. */
@@ -134,10 +151,16 @@ function afterCursor(r: StoredReport, c: HistoryCursor): boolean {
   return ms < c.ms || (ms === c.ms && r.id.localeCompare(c.id) > 0);
 }
 
-export function selectHistory(all: ReadonlyArray<StoredReport>, q: HistoryQuery): { reports: StoredReport[]; nextBefore: HistoryCursor | null } {
+export function selectHistory(
+  all: ReadonlyArray<StoredReport>,
+  q: HistoryQuery,
+  names: ReadonlyMap<string, string | null> = new Map(),
+): { reports: StoredReport[]; nextBefore: HistoryCursor | null } {
   const before = q.before;
+  const search = q.search ?? "";
   const rows = all
     .filter((r) => r.data.status !== "pending")
+    .filter((r) => matchesHistorySearch(r, search, names))
     .filter((r) => q.status === "all" || r.data.status === q.status)
     .filter((r) => q.type === "all" || r.data.type === q.type)
     .filter((r) => before === null || afterCursor(r, before))
@@ -148,6 +171,24 @@ export function selectHistory(all: ReadonlyArray<StoredReport>, q: HistoryQuery)
     reports: page,
     nextBefore: rows.length > page.length && last ? { ms: toMs(last.data.reviewedAt) ?? 0, id: last.id } : null,
   };
+}
+
+/** For the queue header: reports reviewed today (London) and when the oldest
+ *  pending one came in. */
+export function queueStats(all: ReadonlyArray<StoredReport>, nowMs: number): { reviewedToday: number; oldestPendingMs: number | null } {
+  const today = getLondonDayOf(new Date(nowMs));
+  let reviewedToday = 0;
+  let oldestPendingMs: number | null = null;
+  for (const r of all) {
+    if (r.data.status === "pending") {
+      const at = toMs(r.data.createdAt);
+      if (at !== null && (oldestPendingMs === null || at < oldestPendingMs)) oldestPendingMs = at;
+      continue;
+    }
+    const reviewed = toMs(r.data.reviewedAt);
+    if (reviewed !== null && getLondonDayOf(new Date(reviewed)) === today) reviewedToday++;
+  }
+  return { reviewedToday, oldestPendingMs };
 }
 
 /** Accepted reports whose OSM follow-up hasn't been uploaded or skipped. */

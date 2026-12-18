@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useRef } from "react";
-import type { ReportSummaryDto } from "../../../functions/src/_reviewTypes";
+import { Fragment, useEffect, useRef, useState } from "react";
+import type { QueueStatsDto, ReportSummaryDto } from "../../../functions/src/_reviewTypes";
 import { cypherName } from "../monarchs.ts";
 import { relativeTime } from "../format.ts";
 import { clusterOf, CLUSTER_RADIUS_M, type ReportCluster } from "../clusters.ts";
@@ -59,9 +59,10 @@ function Row({ r, selected, inBatch, onSelect, onToggleBatch, showOutcome, inClu
   );
 }
 
-export function Queue({ rows, total, selectedId, batch, clusters, hiddenInBatch, filters, onFilters, onSelect, onToggleBatch, onBatchReject, onClearBatch, loading, error }: {
+export function Queue({ rows, total, stats, selectedId, batch, clusters, hiddenInBatch, filters, onFilters, onSelect, onToggleBatch, onBatchReject, onClearBatch, loading, error }: {
   rows: ReadonlyArray<ReportSummaryDto>;
   total: number;
+  stats: QueueStatsDto | null;
   selectedId: string | null;
   batch: ReadonlySet<string>;
   /** Likely duplicates; rows arrive with each cluster's members together. */
@@ -94,6 +95,8 @@ export function Queue({ rows, total, selectedId, batch, clusters, hiddenInBatch,
       </div>
       <p className="list-count muted small">
         {rows.length === total ? `${total} waiting, oldest first` : `${rows.length} of ${total} waiting, oldest first`}
+        {stats?.oldestPendingMs != null && total > 0 && <>. Oldest came in {relativeTime(stats.oldestPendingMs)}</>}
+        {stats && <>. {stats.reviewedToday} reviewed today</>}
       </p>
       {error && <p className="error-line">{error}</p>}
       {!loading && rows.length === 0 && !error && (
@@ -143,6 +146,38 @@ export function Queue({ rows, total, selectedId, batch, clusters, hiddenInBatch,
 export interface HistoryFilters {
   status: "all" | "accepted" | "rejected";
   type: "all" | "missing_postbox" | "wrong_cypher";
+  search: string;
+}
+
+const SEARCH_DEBOUNCE_MS = 300;
+
+/** A search box that reports its text after the reviewer pauses typing. */
+function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  const [text, setText] = useState(value);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  useEffect(() => {
+    if (text === value) return;
+    const t = window.setTimeout(() => onChangeRef.current(text), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [text, value]);
+  return (
+    <input
+      type="search"
+      className="search-box"
+      data-search
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          setText("");
+          onChangeRef.current("");
+        }
+      }}
+      placeholder={placeholder}
+      aria-label={placeholder}
+    />
+  );
 }
 
 export function HistoryList({ rows, selectedId, filters, onFilters, onSelect, onMore, hasMore, loading, error }: {
@@ -171,9 +206,10 @@ export function HistoryList({ rows, selectedId, filters, onFilters, onSelect, on
           <option value="missing_postbox">New boxes</option>
           <option value="wrong_cypher">Cyphers</option>
         </select>
+        <SearchBox value={filters.search} onChange={(search) => onFilters({ ...filters, search })} placeholder="Search id, reporter, box or ref (/)" />
       </div>
       {error && <p className="error-line">{error}</p>}
-      {!loading && rows.length === 0 && !error && <p className="empty">No reviewed reports match these filters.</p>}
+      {!loading && rows.length === 0 && !error && <p className="empty">No reviewed reports match {filters.search.trim() ? `"${filters.search.trim()}"` : "these filters"}.</p>}
       <ul className="rows">
         {rows.map((r) => (
           <Row key={r.id} r={r} selected={r.id === selectedId} inBatch={null} onSelect={() => onSelect(r.id)} showOutcome />

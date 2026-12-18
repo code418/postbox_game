@@ -163,6 +163,27 @@ export function BatchRejectDialog({ count, presets, noteMax, onConfirm, onClose 
   );
 }
 
+/** A small button that copies `text` and says so for a moment. */
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const t = window.setTimeout(() => setState("idle"), 1_500);
+    return () => window.clearTimeout(t);
+  }, [state]);
+  return (
+    <button
+      type="button"
+      className="copy-button"
+      onClick={() => navigator.clipboard.writeText(text).then(() => setState("done"), () => setState("failed"))}
+      aria-label={`Copy ${label}`}
+      title={`Copy ${label}`}
+    >
+      {state === "done" ? "Copied" : state === "failed" ? "Couldn't copy" : "Copy"}
+    </button>
+  );
+}
+
 export interface Toast {
   id: number;
   text: string;

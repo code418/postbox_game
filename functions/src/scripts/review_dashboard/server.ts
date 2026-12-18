@@ -53,6 +53,7 @@ import {
   isOsmPending,
   parseHistoryCursor,
   pendingOrder,
+  queueStats,
   selectHistory,
   toDetail,
   toSummary,
@@ -344,8 +345,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       handler: async ({ res, query }) => {
         const status = query.get("status") ?? "pending";
         if (status !== "pending") throw new HttpError(400, "invalid-argument", "Use /api/reports/history for reviewed reports");
-        const rows = store.all().filter((r) => r.data.status === "pending").sort(pendingOrder);
-        sendJson(res, 200, { reports: await summaries(rows) });
+        const all = store.all();
+        const rows = all.filter((r) => r.data.status === "pending").sort(pendingOrder);
+        sendJson(res, 200, { reports: await summaries(rows), stats: queueStats(all, Date.now()) });
       },
     },
     {
@@ -361,13 +363,18 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         // A bad cursor would silently restart from the top and repeat rows.
         if (rawBefore !== null && before === null) throw new HttpError(400, "invalid-argument", "Bad history cursor");
         const limit = Number(query.get("limit") ?? 50);
+        const search = (query.get("q") ?? "").slice(0, 100);
         const q: HistoryQuery = {
           status,
           type,
           before,
           limit: Number.isInteger(limit) && limit >= 1 && limit <= 200 ? limit : 50,
+          search,
         };
-        const page = selectHistory(store.all(), q);
+        const all = store.all();
+        // Reporter names are searchable too (cached for 10 minutes).
+        const names = search.trim() === "" ? new Map<string, string | null>() : await store.resolveNames(all.filter((r) => r.data.status !== "pending").map((r) => r.data.reporterUid));
+        const page = selectHistory(all, q, names);
         sendJson(res, 200, { reports: await summaries(page.reports), nextBefore: page.nextBefore ? formatHistoryCursor(page.nextBefore) : null });
       },
     },

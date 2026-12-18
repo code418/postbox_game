@@ -11,6 +11,7 @@ import { StreetView } from "./StreetView.tsx";
 import { Photos } from "./Photos.tsx";
 import { DecisionPanel } from "./DecisionPanel.tsx";
 import { FlagsPanel, ImpactPanel, OutcomePanel, ReporterPanel } from "./Panels.tsx";
+import { CopyButton } from "./Chrome.tsx";
 import type { ReportCluster } from "../clusters.ts";
 
 export type { CentreView } from "../keys.ts";
@@ -42,17 +43,20 @@ interface Props {
   pendingIds?: ReadonlyArray<string>;
   /** History: put a rejected report back in the queue. */
   onReopen?: (summary: ReportSummaryDto) => Promise<void>;
+  /** A decision left half-made on this report earlier, and where to keep it. */
+  draft?: DecisionState;
+  onDraft?: (d: DecisionState) => void;
 }
 
 const SEVERITY_ORDER = { high: 0, medium: 1, info: 2 } as const;
 
-export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingIds = [], onReopen }: Props) {
+export function Workspace({ summary, session, readOnly, centre, onCentre, onDecided, handle, cluster = null, pendingIds = [], onReopen, draft, onDraft }: Props) {
   const id = summary.id;
   const detail = useResource(`detail:${id}`, () => api.detail(id));
   const ctx = useResource(`context:${id}`, () => api.context(id));
   const [osmOn, setOsmOn] = useState(false);
   const osm = useResource(osmOn ? `osm:${id}` : null, () => api.osmNearby(id));
-  const [decision, setDecision] = useState<DecisionState>(() => initialDecision(summary));
+  const [decision, setDecision] = useState<DecisionState>(() => draft ?? initialDecision(summary));
   const [photoOpen, setPhotoOpen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
@@ -82,6 +86,7 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
 
   const changeDecision = (d: DecisionState) => {
     setDecision(d);
+    onDraft?.(d);
     setHint(null);
     setError(null);
   };
@@ -188,7 +193,10 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
     <>
       <section className="pane pane-centre" aria-label="Report">
         <header className="report-head">
-          <h1>{summary.type === "missing_postbox" ? "Missing postbox" : <>Cypher on <code>{summary.postboxId}</code></>}</h1>
+          <h1>
+            {summary.type === "missing_postbox" ? "Missing postbox" : <>Cypher on <code>{summary.postboxId}</code></>}
+            {summary.postboxId && <CopyButton text={summary.postboxId} label="postbox id" />}
+          </h1>
           <p className="report-sub">
             Reported {relativeTime(summary.createdAtMs)} by {summary.reporterName ?? "a player with no display name"}
           </p>
@@ -246,6 +254,7 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
                 <dt>Location</dt>
                 <dd>
                   {coords(d.lat, d.lng)}
+                  <CopyButton text={coords(d.lat, d.lng)} label="coordinates" />
                   {d.accuracyMeters !== null && <span className={d.accuracyMeters > 25 ? "warn" : "muted"}> GPS accurate to {metres(d.accuracyMeters)}</span>}
                 </dd>
               </>
@@ -288,7 +297,7 @@ export function Workspace({ summary, session, readOnly, centre, onCentre, onDeci
             <dt>Note</dt>
             <dd>{d.note ? <blockquote>{d.note}</blockquote> : <span className="muted">{d.mediaPurged ? "Removed by data retention" : "None"}</span>}</dd>
             <dt>Report id</dt>
-            <dd><code>{d.id}</code></dd>
+            <dd><code>{d.id}</code><CopyButton text={d.id} label="report id" /></dd>
           </dl>
         )}
       </section>

@@ -8,6 +8,7 @@ import { cypherName } from "../monarchs.ts";
 import { dateTime, percent, relativeTime, signed } from "../format.ts";
 import { useState } from "react";
 import { api, saveFile, fetchBlob } from "../api.ts";
+import { CopyButton } from "./Chrome.tsx";
 
 export function FlagsPanel({ flags, loading, osmState, osmError }: {
   flags: ReadonlyArray<DuplicateFlagDto>;
@@ -67,6 +68,7 @@ export function ReporterPanel({ ctx, loading }: { ctx: ReporterContextDto | unde
       <p className="reporter-name">
         {ctx.displayName ?? "No display name"}
         <code className="uid">{ctx.uid}</code>
+        <CopyButton text={ctx.uid} label="player uid" />
       </p>
       <dl className="facts compact">
         <dt>Account</dt>

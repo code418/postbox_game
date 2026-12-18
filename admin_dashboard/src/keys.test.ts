@@ -76,3 +76,8 @@ test("v cycles map, aerial and Street View, skipping aerial without a key", () =
   assert.equal(nextCentre("map", false), "street");
   assert.equal(nextCentre("aerial", false), "street", "a stale aerial choice still moves on");
 });
+
+test("/ focuses the search box of the current view", () => {
+  assert.deepEqual(keyToCommand(k("/"), "idle", false), { type: "focusSearch" });
+  assert.equal(keyToCommand(k("/", { inTextField: true }), "idle", false), null, "typing a slash in a field is just a slash");
+});

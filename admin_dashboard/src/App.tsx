@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReportSummaryDto, ReviewReportResult, SessionDto } from "../../functions/src/_reviewTypes";
+import type { QueueStatsDto, ReportSummaryDto, ReviewReportResult, SessionDto } from "../../functions/src/_reviewTypes";
 import { ApiError, api, fetchBlob, loadToken, saveFile } from "./api.ts";
 import { cached, invalidate, useLiveEvents, useResource } from "./hooks.ts";
 import { keyToCommand, nextCentre, type Command, type View } from "./keys.ts";
@@ -57,6 +57,9 @@ function Dashboard({ session }: { session: SessionDto }) {
   const [view, setView] = useState<View>("queue");
   const [pending, setPending] = useState<ReportSummaryDto[] | null>(null);
   const [pendingError, setPendingError] = useState<string | null>(null);
+  const [stats, setStats] = useState<QueueStatsDto | null>(null);
+  // Half-made decisions, kept per report so moving away and back keeps them.
+  const drafts = useRef(new Map<string, DecisionState>());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filters, setFilters] = useState<QueueFilters>({ type: "all", photosOnly: false });
   const [batch, setBatch] = useState<Set<string>>(new Set());
@@ -64,7 +67,7 @@ function Dashboard({ session }: { session: SessionDto }) {
   const [help, setHelp] = useState(false);
   const [centre, setCentre] = useState<CentreView>("map");
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [historyFilters, setHistoryFilters] = useState<HistoryFilters>({ status: "all", type: "all" });
+  const [historyFilters, setHistoryFilters] = useState<HistoryFilters>({ status: "all", type: "all", search: "" });
   const [history, setHistory] = useState<HistoryState>({ rows: [], nextBefore: null, loading: false, error: null });
   const [historySelected, setHistorySelected] = useState<string | null>(null);
   const workspace = useRef<WorkspaceHandle>(null);
@@ -85,6 +88,7 @@ function Dashboard({ session }: { session: SessionDto }) {
       (r) => {
         if (!pendingGate.isCurrent(token)) return;
         setPending(r.reports);
+        setStats(r.stats);
         setPendingError(null);
         // Reports decided elsewhere leave the batch too.
         setBatch((b) => pruneBatch(b, r.reports.map((x) => x.id)) ?? b);
@@ -137,6 +141,7 @@ function Dashboard({ session }: { session: SessionDto }) {
   }, [visible, selectedId]);
 
   const forgetReport = (id: string) => {
+    drafts.current.delete(id);
     invalidate(`detail:${id}`);
     invalidate(`impact:${id}`);
     // Neighbouring reports list this one's status in their context.
@@ -266,6 +271,9 @@ function Dashboard({ session }: { session: SessionDto }) {
         return setView(cmd.view);
       case "help":
         return setHelp(true);
+      case "focusSearch":
+        document.querySelector<HTMLInputElement>("[data-search]")?.focus();
+        return;
       case "goPrefix":
         goTimer.current = window.setTimeout(() => {
           goTimer.current = null;
@@ -331,6 +339,7 @@ function Dashboard({ session }: { session: SessionDto }) {
             <Queue
               rows={visible}
               total={pending?.length ?? 0}
+              stats={stats}
               selectedId={selectedId}
               batch={batch}
               clusters={clusters}
@@ -369,6 +378,8 @@ function Dashboard({ session }: { session: SessionDto }) {
               cluster={view === "queue" ? clusterOf(shown.id, clusters) : null}
               pendingIds={pending?.map((r) => r.id) ?? []}
               onReopen={view === "history" ? reopen : undefined}
+              draft={view === "queue" ? drafts.current.get(shown.id) : undefined}
+              onDraft={view === "queue" ? (d) => drafts.current.set(shown.id, d) : undefined}
               handle={workspace}
             />
           ) : (

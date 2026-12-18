@@ -26,6 +26,8 @@ export type Command =
   | { type: "openEditor" }
   | { type: "goPrefix" }
   | { type: "view"; view: View }
+  /** Focus the search box of the current view, if it has one. */
+  | { type: "focusSearch" }
   | { type: "help" };
 
 export interface KeyInput {
@@ -93,6 +95,8 @@ export function keyToCommand(input: KeyInput, mode: DecisionMode, goPending: boo
       return { type: "goPrefix" };
     case "?":
       return { type: "help" };
+    case "/":
+      return { type: "focusSearch" };
     case "Escape":
       return { type: "cancel" };
     case "Enter":
@@ -121,6 +125,7 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; keys: ReadonlyArray<[stri
       ["v", "Cycle the map, aerial imagery and Street View"],
       ["e", "Open this spot in the iD editor"],
       ["g then q, h or o", "Queue, history or OSM edits"],
+      ["/", "Search (History)"],
       ["?", "This list"],
     ],
   },
