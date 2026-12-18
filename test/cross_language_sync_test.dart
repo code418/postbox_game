@@ -226,6 +226,37 @@ void main() {
     });
   });
 
+  group('review dashboard cypher plates stay in sync', () {
+    // admin_dashboard/src/monarchs.ts copies the cypher list for the review
+    // dashboard's picker. Its order binds the number keys 1-9, so it can hold
+    // at most nine cyphers (plain is 0).
+    test('CYPHERS keys == KNOWN_MONARCHS, and fit on keys 1-9', () {
+      final source =
+          File('admin_dashboard/src/monarchs.ts').readAsStringSync();
+      final start = source.indexOf('export const CYPHERS');
+      expect(start, isNonNegative, reason: 'CYPHERS not found in monarchs.ts');
+      final end = source.indexOf('];', start);
+      final keys = RegExp(r'key:\s*"([^"]+)"')
+          .allMatches(source.substring(start, end))
+          .map((m) => m.group(1)!)
+          .toList();
+      final serverSet = _extractArrayLiterals(getPointsTs, 'KNOWN_MONARCHS');
+
+      expect(keys.length, greaterThan(5),
+          reason: 'parsed too few dashboard cyphers — extraction likely broke');
+      expect(keys.toSet().length, keys.length,
+          reason: 'admin_dashboard/src/monarchs.ts lists a cypher twice');
+      expect(keys.toSet(), equals(serverSet),
+          reason: 'admin_dashboard/src/monarchs.ts CYPHERS differs from '
+              'KNOWN_MONARCHS (functions/src/_getPoints.ts). '
+              'only-in-dashboard=${keys.toSet().difference(serverSet)} '
+              'only-in-server=${serverSet.difference(keys.toSet())}');
+      expect(keys.length, lessThanOrEqualTo(9),
+          reason: 'the dashboard binds cyphers to number keys 1-9; a tenth '
+              'needs another way to pick it');
+    });
+  });
+
   group('monarch point VALUES stay in sync across client/server', () {
     // The key-set test above pins WHICH ciphers exist; this pins what each is
     // WORTH. MonarchInfo.points (lib/monarch_info.dart) is the player-facing

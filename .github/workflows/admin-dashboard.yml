@@ -1,0 +1,48 @@
+name: Review dashboard CI
+
+# The local review dashboard (admin_dashboard/) imports its wire types from
+# functions/src/_reviewTypes.ts, so a functions change can break its build.
+# Neither main.yml nor functions-ci.yml builds it, hence this workflow.
+on:
+  pull_request:
+    paths:
+      - 'admin_dashboard/**'
+      - 'functions/src/_reviewTypes.ts'
+      - '.github/workflows/admin-dashboard.yml'
+  push:
+    branches:
+      - master
+    paths:
+      - 'admin_dashboard/**'
+      - 'functions/src/_reviewTypes.ts'
+      - '.github/workflows/admin-dashboard.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck-test-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          # package.json engines: node >= 22.12 (tests use --experimental-strip-types).
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: admin_dashboard/package-lock.json
+      - name: Install dependencies
+        working-directory: admin_dashboard
+        run: npm ci
+      - name: Type check
+        working-directory: admin_dashboard
+        run: npm run typecheck
+      - name: Unit tests
+        working-directory: admin_dashboard
+        run: npm test
+      - name: Build
+        # `npm run build` repeats the type check; vite alone is enough here.
+        working-directory: admin_dashboard
+        run: npx vite build
