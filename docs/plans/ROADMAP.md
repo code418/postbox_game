@@ -1,13 +1,16 @@
 # Postbox Game — Roadmap
 
 Working backlog, organised by app release. Current version is `pubspec.yaml`'s
-`1.5.3+25`; 1.5.3 is live on the App Store (build 454, since 3 Nov 2026). Each
-release names a **theme** and a **ship gate**; items inside it can be re-ordered
-freely.
+`1.6.2+30` (bumped 28 Nov 2026). App version numbers have run ahead of the
+release numbers below: the v1.6 release shipped as app 1.5.3 (the first App
+Store build, 454, live since 3 Nov 2026), and app 1.6.x carries the annual recap
+and fixes rather than a roadmap release. Each release names a **theme** and a
+**ship gate**; items inside it can be re-ordered freely.
 
-**Last reviewed: 2026-11-09** against `master`, the open PRs and the deployed
-function list. v1.5 and v1.6 are both shipped; the next release is v1.7. Loose
-ends from shipped releases are collected under [Open carry-overs](#open-carry-overs).
+**Last reviewed: 2026-12-18** against `master`, the open PRs and the code. v1.2
+to v1.6 are shipped; the next release is v1.7, and nothing in it has started.
+Loose ends from shipped releases are collected under
+[Open carry-overs](#open-carry-overs).
 
 This file replaces the bulk-created draft PRs `#94`–`#112` (closed once this
 lands). Their original bodies are preserved below for diff archaeology.
@@ -18,6 +21,10 @@ lands). Their original bodies are preserved below for diff archaeology.
 review prompt, the post-claim notification pre-prompt and growth analytics were
 built ahead of v1.7/v2.0 (see **Done**). The plan recommends the v1.7 order
 weekly recap → Postbox of the Day → friend challenges.
+
+**Annual recap (Nov–Dec 2026):** "Your Postboxes Unpacked" (#197) merged on
+11 Nov, shipped in app 1.6.1 and opens on 19 Dec. The v1.7 weekly/monthly recap
+should build on its pieces (see that item).
 
 ## Status legend
 
@@ -45,8 +52,23 @@ weekly recap → Postbox of the Day → friend challenges.
 ## Open carry-overs
 
 Loose ends from shipped releases. Each is a decision or a small task rather than
-a feature, so none of them blocks v1.7.
+a feature, so none of them blocks v1.7. Re-checked against the code on
+2026-12-18: every item below is still open.
 
+- **Unpacked launch and yearly upkeep** (from app 1.6.1). The recap opens on
+  19 Dec 2026. After the 03:00 `buildUnpacked` run, check it in-app as an admin,
+  then flip `unpacked_enabled` and then `unpacked_notify_enabled` in the client
+  Remote Config template before the 10:00 launch push (see "Rollout" in
+  `CLAUDE.md`). Mirror both flags in `remoteconfig.template.json`, or a later
+  Remote Config deploy turns them off again. Every year, check Royal Mail's last
+  posting dates against `unpackedCutoff` (18 Dec) and `unpackedLastFirstClass`
+  (21 Dec) in `functions/src/_unpacked.ts`.
+- **Wear sign-in on a real watch** (from app 1.6.x). The watch now signs in
+  through the legacy Google Sign-In API (`75fb665`, 6 Dec), checked on
+  emulators only. Confirm it on a real watch, then watch Crashlytics for the
+  `google_sign_in_wear:*` reasons. Don't merge Dependabot #265
+  (`play-services-auth` 22.0.0) on its own: the app's direct dependency must
+  match the version `google_sign_in_android` resolves.
 - **Abuse Phase 2 enforcement** (from v1.4). `SHADOW_MODE` is still `true` in
   `functions/src/abuse.ts`, long after the two-week observation window ended.
   Pull the `moderationFlags` exports, tune the thresholds, then decide whether
@@ -60,13 +82,17 @@ a feature, so none of them blocks v1.7.
   stops a replayed outbox, so v1.5's offline guarantees don't depend on it.
 - **App Check monitor window never closed** (from v1.5). Only the claim path
   (`startScoring`, `nearbyPostboxes`, `flushOfflineClaims`) enforces. Every
-  other callable still runs log-only `monitorAppCheck`, and the 7-day window is
-  long over. Flip them to `requireAppCheck`, or record why they stay log-only.
+  other callable still runs log-only `monitorAppCheck` (nine modules, which now
+  include the invite and Unpacked callables), and the 7-day window is long over. Flip them to `requireAppCheck`, or record why they stay log-only.
   Not verified: console-side enforcement for Firestore/Storage, and the
   denial-rate alert.
 - **Off-Play `auto` flavour vs Play Integrity** (from v1.5). `startScoring` now
   enforces App Check, and the sideloaded Android Auto build uses
   `AndroidPlayIntegrityProvider`. Confirm the car's claim button still passes.
+  Test a cold car launch too: `ClaimAction.kt` calls `startScoring` through the
+  native Functions SDK and installs no App Check provider of its own, so it has
+  a token only if the Flutter plugin already activated App Check in the same
+  process (not verified at runtime).
 - **iOS analytics default** (from v1.4/v1.6). `ios/Runner/Info.plist` has no
   `FIREBASE_ANALYTICS_COLLECTION_ENABLED` key, the iOS mirror of the Android
   manifest flag. The runtime toggle is persisted by the SDK, so the exposure is
@@ -784,10 +810,11 @@ callables, so until this is wired the iOS build cannot successfully call `startS
 
 ## v1.7 — Engagement & avatars  (Next — Queued)
 
-> **Status (2026-11-09)**: the next release; nothing in it has started on
-> `master`. Two related PRs are open: **#113** (Postie avatars, below, still
-> unmerged and due a rebase) and the draft **#197** (a December annual recap,
-> see the recap item). The marketing plan's order for the rest is weekly
+> **Status (2026-12-18)**: the next release; nothing in it has started on
+> `master`. **#113** (Postie avatars, below) is still open and unmerged, last
+> touched 4 Nov, and due a rebase. The annual recap **#197** merged on 11 Nov
+> and shipped in app 1.6.1, so the weekly/monthly recap can build on it (see the
+> recap item). The marketing plan's order for the rest is weekly
 > recap → Postbox of the Day → friend challenges. Share cards
 > (`lib/widgets/share_card.dart`) already exist, so the recap's share button
 > can reuse them instead of building a new PNG renderer.
@@ -844,10 +871,12 @@ Sunday 18:00 London scheduled function. For each user with ≥1 claim that week:
 
 Data: `recaps/{uid}/periods/{YYYY-WW}` and `recaps/{uid}/periods/{YYYY-MM}` = `{claims, uniquePostboxes, rarestMonarch, topFriend, rankDelta, generatedAt}`. Idempotent — skip if recap doc already exists.
 
-> **Related draft: PR #197**, "Your Postboxes Unpacked", is an annual December
-> recap of story cards narrated by James. It ships dark behind two Remote Config
-> flags. If it merges first, build the weekly/monthly recap on its card and
-> aggregation pieces rather than alongside them.
+> **Build on #197**, "Your Postboxes Unpacked" (merged 11 Nov, app 1.6.1): the
+> annual recap's story cards (`lib/unpacked/`), its share image
+> (`unpacked_share_card.dart`) and the one-pass `UnpackedAccumulator` in
+> `functions/src/_unpacked.ts`. Reuse them rather than building alongside. Keep
+> its rule that stats come from the stored claim points, never re-scored, so a
+> recap always agrees with the leaderboards.
 
 Client: `lib/recap_screen.dart` full-bleed scroll narrated by James. Share button uses `share_plus` to render a PNG card. Badge dot on home tab for unread recaps. Batch writes in chunks of 400. Backfill-safe — on first run, only generate the current week forward.
 
@@ -1250,9 +1279,22 @@ Roll out the BQ model with monitoring only first; review prediction quality manu
   pre-prompt and store-review prompt; growth analytics events; iOS push delivery
   and foreground banners (`a31b8ed`). Plan and checklist in
   `docs/marketing-plan.md`.
+- **Annual recap (app 1.6.1, Nov 2026)** — "Your Postboxes Unpacked" (#197,
+  merged 11 Nov): a story recap with a share image, built by the scheduled
+  `buildUnpacked` at 03:00 on 19 Dec and open 19 Dec–15 Jan behind two client
+  Remote Config flags. The launch push only goes to apps that send an
+  `appVersion`. Fixes from a real-data preview (`3efd55d`, `9a656a3`, `eafef75`,
+  28 Nov) shipped in 1.6.2; the dress rehearsal passed on 17 Dec.
 - **Shipped outside the release plan** — the streak-loss reminder notification
   (`streakReminder`, #168); the daily OSM → Firestore import in CI
   (`osm-import.yml`, #214); R8 optimised resource shrinking (#183).
+- **Shipped outside the release plan (Nov–Dec 2026)** — Wear OS Google sign-in
+  repaired (broken since May; `16dedd6` on 19 Nov, then the legacy Google
+  Sign-In API in `75fb665` on 6 Dec); ignore an "Added you" suggestion on the
+  Friends screen (`f5c5325`); hosted web pages rebuilt in Tailwind 4, with
+  robots.txt, a sitemap, llms.txt and a branded 404 (`1f4daaa`, `e018085`);
+  Android prepared for AGP built-in Kotlin, now held back only by
+  `in_app_review` (#240); CI pinned to Flutter 3.47.9 (#247).
 
 ## Open drafts and exploration (no release commitment)
 
@@ -1264,11 +1306,26 @@ Roll out the BQ model with monitoring only first; review prediction quality manu
   the deploy order (hosting → functions + rules → RC). Separately, an open
   product decision before widening `ACTIVITY_CLAIMS_AUDIENCE` beyond `admin`:
   the server can't prove a route was walked, and the abuse signals only record.
-- **#197** — "Your Postboxes Unpacked", an annual December recap (draft, ships
-  dark behind Remote Config). It needs merging and enabling before December to
-  be useful this year. Overlaps the v1.7 weekly/monthly recap.
-- **#113** — Postie avatars. Not a draft, but still unmerged; tracked under v1.7.
-- **#120** — Android XR scaffold (draft, opened 2026-05-15). Exploratory; revisit when Jetpack XR artefacts are out of alpha. Close after 6 months untouched.
+- **#249** — Postbox links (draft since 20 Nov): a public page per postbox at
+  `/postbox/{CODE}`, app links into the claim flow, and an opt-in QR on share
+  cards. Codes are opaque on purpose, because the OSM id would reveal where a
+  home postbox is. The backend isn't deployed and it has never been tested end
+  to end on a device. Deploy order: indexes + rules → functions → hosting → app
+  releases. Add `/postbox/*` to the AASA only once an iOS build that handles it
+  is live. QR stickers on real postboxes are parked (Postal Services Act 2000
+  s.86).
+- **#248** — Flutter 3.50 and `package:material_ui` (draft since 19 Nov). CI
+  stays pinned to 3.47.9 until it merges; move the pin in the same change. It
+  wraps flutter_map's attribution widget in the deprecated
+  `MaterialUiCompatibilityBridge`, to remove once flutter_map moves to
+  material_ui.
+- **#113** — Postie avatars. Not a draft, but still unmerged (last touched
+  4 Nov); tracked under v1.7.
+- **#120** — Android XR scaffold (draft, opened 2026-05-15, last touched
+  2026-11-04). Exploratory; revisit when Jetpack XR artefacts are out of alpha.
+  Close after 6 months untouched (May 2027).
+- **Dependabot** — 21 open bump PRs (#208, #226–#229, #231, #254–#268). Roll
+  them up on an integration branch, as in November.
 
 ---
 
