@@ -160,7 +160,7 @@ dependencies {
     // Every flavour already ships this through google_sign_in_android (via
     // credentials-play-services-auth), so it only adds it to the compile
     // classpath. Keep it at the version Gradle resolves for that plugin.
-    implementation 'com.google.android.gms:play-services-auth:21.6.0'
+    implementation 'com.google.android.gms:play-services-auth:22.0.0'
     // Android Auto surface. Uses the Car App Library templated UI — no Flutter
     // runtime is loaded in the car; the car screen talks to Firebase Functions /
     // Firestore directly. Scoped to the `auto` flavour ONLY, so neither the
