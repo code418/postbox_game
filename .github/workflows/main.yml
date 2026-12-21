@@ -40,7 +40,7 @@ jobs:
             cp lib/secrets.dart.example lib/secrets.dart
           fi
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       # Catches lint warnings + type errors that the test runner doesn't surface.
       - run: flutter analyze
       - run: flutter test
@@ -119,7 +119,7 @@ jobs:
             cp lib/secrets.dart.example lib/secrets.dart
           fi
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
 
       # Runs `pod install` then compiles & links an unsigned release Runner.app.
       - name: Unsigned build (signing secrets not configured)
