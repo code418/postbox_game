@@ -59,7 +59,7 @@ import {
   sendStreakReminders,
   STREAK_REMINDER_SLOTS,
 } from "../streakReminder";
-import { getWeekStart, getMonthStart, getPeriodKey, mergePeriodEntries, mergeLifetimeEntries, updateUserLeaderboards, countySlug } from "../_leaderboardUtils";
+import { getWeekStart, getMonthStart, getPeriodKey, mergePeriodEntries, mergeLifetimeEntries, updateUserLeaderboards, countySlug, sanitiseAvatar, AVATAR_SLOTS } from "../_leaderboardUtils";
 import { setPrecision, getLatLng, MAX_GEOHASH_PRECISION } from "../_lookupPostboxes";
 import { applyUserClaims } from "../_nearbyUtils";
 import {
@@ -355,6 +355,44 @@ describe("getPeriodKey", () => {
   });
   it("monthly keys for different months are distinct", () => {
     assert.notStrictEqual(getPeriodKey("monthly", "2026-04-01"), getPeriodKey("monthly", "2026-05-01"));
+  });
+});
+
+describe("sanitiseAvatar", () => {
+  const good = { skin: "tan", hat: "postman" };
+
+  it("keeps known slots with plain ids", () => {
+    assert.deepStrictEqual(sanitiseAvatar(good), good);
+    const all = Object.fromEntries(AVATAR_SLOTS.map((s) => [s, "x"]));
+    assert.deepStrictEqual(sanitiseAvatar(all), all);
+  });
+
+  it("drops anything a player could use to bloat a shared leaderboard", () => {
+    assert.deepStrictEqual(sanitiseAvatar({
+      ...good,
+      extra: "x",
+      head: "x".repeat(33),
+      hair: "<b>",
+      eyes: 3,
+      nose: NaN,
+      facial: { nested: "x" },
+      glasses: "",
+    }), good);
+  });
+
+  it("is undefined when nothing usable is left", () => {
+    for (const raw of [undefined, null, "x", 3, [], {}, { skin: 1 }]) {
+      assert.strictEqual(sanitiseAvatar(raw), undefined);
+    }
+  });
+
+  it("the merge helpers store an avatar, and omit the field without one", () => {
+    const period = mergePeriodEntries([], "a", "Alice", 10, 100, good);
+    assert.deepStrictEqual(period[0].avatar, good);
+    assert.ok(!("avatar" in mergePeriodEntries(period, "a", "Alice", 10)[0]));
+    const lifetime = mergeLifetimeEntries([], "a", "Alice", 1, 10, 100, good);
+    assert.deepStrictEqual(lifetime[0].avatar, good);
+    assert.ok(!("avatar" in mergeLifetimeEntries([], "a", "Alice", 1, 10)[0]));
   });
 });
 

@@ -23,6 +23,7 @@
  *
  * Usage (run from the functions/ directory so node_modules are resolvable):
  *
+ *   npm run build
  *   node backfill_lifetime_scores.js [options]
  *
  * Options:
@@ -41,6 +42,8 @@
  */
 
 const admin = require('firebase-admin');
+// Compiled from src/_leaderboardUtils.ts: run `npm run build` first.
+const { sanitiseAvatar } = require('./lib/_leaderboardUtils');
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -184,11 +187,12 @@ async function aggregateClaims(db, today, weekStart, monthStart) {
 // ── Display name lookup ───────────────────────────────────────────────────────
 
 /**
- * Fetches display names for a list of uids. Reads in parallel (up to 50 at
- * a time to avoid overwhelming Firestore). Returns a Map<uid, displayName>.
+ * Fetches display names and avatars for a list of uids. Reads in parallel (up
+ * to 50 at a time to avoid overwhelming Firestore). Returns a
+ * Map<uid, {displayName, avatar}>.
  */
-async function fetchDisplayNames(db, uids) {
-  const names = new Map();
+async function fetchProfiles(db, uids) {
+  const profiles = new Map();
   const CONCURRENCY = 50;
 
   for (let i = 0; i < uids.length; i += CONCURRENCY) {
@@ -200,10 +204,13 @@ async function fetchDisplayNames(db, uids) {
       const displayName =
         (doc.exists && doc.data()?.displayName) ||
         `Player_${doc.id.slice(0, 6)}`;
-      names.set(doc.id, displayName);
+      profiles.set(doc.id, {
+        displayName,
+        avatar: sanitiseAvatar(doc.data()?.avatar),
+      });
     }
   }
-  return names;
+  return profiles;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -232,7 +239,7 @@ async function main() {
   // 2. Fetch display names for all users with claims.
   const uids = [...stats.keys()];
   process.stdout.write(`Fetching display names for ${uids.length} user(s)…`);
-  const displayNames = await fetchDisplayNames(db, uids);
+  const profiles = await fetchProfiles(db, uids);
   console.log(' done.');
 
   // 3. Build the update payload for each user.
@@ -240,7 +247,8 @@ async function main() {
     const s = stats.get(uid);
     return {
       uid,
-      displayName: displayNames.get(uid) ?? `Player_${uid.slice(0, 6)}`,
+      displayName: profiles.get(uid)?.displayName ?? `Player_${uid.slice(0, 6)}`,
+      avatar: profiles.get(uid)?.avatar,
       uniquePostboxesClaimed: s.uniquePostboxes.size,
       lifetimePoints: s.points,
       dailyPoints: s.dailyPoints,
@@ -312,11 +320,12 @@ async function main() {
   const lifetimeEntries = updates
     .filter((u) => u.uniquePostboxesClaimed > 0 || u.lifetimePoints > 0)
     .slice(0, LIFETIME_LIMIT)
-    .map(({ uid, displayName, uniquePostboxesClaimed, lifetimePoints }) => ({
+    .map(({ uid, displayName, avatar, uniquePostboxesClaimed, lifetimePoints }) => ({
       uid,
       displayName,
       uniquePostboxesClaimed,
       totalPoints: lifetimePoints,
+      ...(avatar ? { avatar } : {}),
     }));
 
   await db.collection('leaderboards').doc('lifetime').set({

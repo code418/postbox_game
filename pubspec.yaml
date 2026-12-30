@@ -117,6 +117,15 @@ flutter:
     - assets/postbox.svg
     - assets/uk_counties_simplified.geojson
     - assets/legal/privacy_policy.md
+    # Avatar art, one SVG per part (assets/avatar/README.md).
+    - assets/avatar/base/
+    - assets/avatar/head/
+    - assets/avatar/hair/
+    - assets/avatar/eyes/
+    - assets/avatar/nose/
+    - assets/avatar/facial/
+    - assets/avatar/glasses/
+    - assets/avatar/hat/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.io/assets-and-images/#resolution-aware.
