@@ -115,9 +115,13 @@ class AddedYouTile extends StatelessWidget {
     required this.onAddBack,
     required this.onIgnore,
     this.onTap,
+    this.avatar,
   });
 
   final String? displayName;
+
+  /// Their avatar; null shows their initials.
+  final AvatarConfig? avatar;
 
   /// True while the add-back is in flight; disables "Add back".
   final bool addingBack;
@@ -130,17 +134,20 @@ class AddedYouTile extends StatelessWidget {
     return Card(
       child: ListTile(
         onTap: onTap,
-        leading: CircleAvatar(
-          backgroundColor: postalGold,
-          child: Text(
-            initialsFor(displayName ?? ''),
-            style: const TextStyle(
-              color: royalNavy,
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
-            ),
-          ),
-        ),
+        leading: avatar != null
+            ? PostieAvatar(
+                config: avatar, size: 40, fallbackName: displayName)
+            : CircleAvatar(
+                backgroundColor: postalGold,
+                child: Text(
+                  initialsFor(displayName ?? ''),
+                  style: const TextStyle(
+                    color: royalNavy,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
         title: Text(_addedYouName(displayName),
             overflow: TextOverflow.ellipsis),
         subtitle: const Text('Has you as a friend'),
@@ -533,11 +540,13 @@ class _FriendsScreenState extends State<FriendsScreen>
       ));
   }
 
-  Widget _addedYouTile(String otherUid, Object? name) {
+  Widget _addedYouTile(String otherUid, Map<String, dynamic> user) {
+    final name = user['displayName'];
     final displayName = name is String ? name : null;
     return AddedYouTile(
       key: ValueKey(otherUid),
       displayName: displayName,
+      avatar: AvatarConfig.tryFromMap(user['avatar']),
       addingBack: _addingBackUids.contains(otherUid),
       onTap: () =>
           Navigator.of(context).push(UserProfilePage.route(otherUid)),
@@ -572,7 +581,7 @@ class _FriendsScreenState extends State<FriendsScreen>
                     ?.copyWith(fontWeight: FontWeight.bold)),
           ),
           for (final otherUid in pending)
-            _addedYouTile(otherUid, byUid[otherUid]!.data()['displayName']),
+            _addedYouTile(otherUid, byUid[otherUid]!.data()),
           const SizedBox(height: AppSpacing.sm),
         ],
       ),

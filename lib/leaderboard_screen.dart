@@ -385,7 +385,7 @@ class _LeaderboardListState extends State<_LeaderboardList>
                   ? '$uniqueBoxes ${uniqueBoxes == 1 ? 'box' : 'boxes'}$pctText · $totalPoints pts'
                   : '$points pts';
 
-              return _LeaderboardEntryTile(
+              return LeaderboardEntryTile(
                 rank: rank,
                 displayName: displayName,
                 avatar: AvatarConfig.tryFromMap(e['avatar']),
@@ -791,7 +791,7 @@ class _FriendsPeriodListState extends State<_FriendsPeriodList>
                     trailingText = '$score pts';
                   }
 
-                  return _LeaderboardEntryTile(
+                  return LeaderboardEntryTile(
                     rank: rank,
                     displayName: displayName,
                     avatar: AvatarConfig.tryFromMap(e['avatar']),
@@ -861,8 +861,10 @@ Widget _rankBadge(BuildContext context, int rank, {bool scored = true}) {
 /// portrait phone that competes for width with the name, so for lifetime the
 /// stats drop to their own row (`subtitle`); period tabs keep the short
 /// "X pts" value in `trailing`.
-class _LeaderboardEntryTile extends StatelessWidget {
-  const _LeaderboardEntryTile({
+@visibleForTesting
+class LeaderboardEntryTile extends StatelessWidget {
+  const LeaderboardEntryTile({
+    super.key,
     required this.rank,
     required this.displayName,
     required this.entryUid,
