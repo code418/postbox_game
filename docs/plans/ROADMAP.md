@@ -839,6 +839,8 @@ callables, so until this is wired the iOS build cannot successfully call `startS
 
 ### Invite prompt at good moments  (new)
 
+> Built for the claim sheet. The recap gets one when it ships (v1.8).
+
 The invite link is only offered on the Friends tab. Offer "Invite a friend" on the claim success sheet after a rare find or a streak milestone, and on the v1.8 recap once it exists.
 
 - Sends the player's own invite link through the share sheet (`buildInviteMessage`), so accepting adds both as friends.

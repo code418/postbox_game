@@ -183,17 +183,24 @@ class Analytics {
   /// share target the OS reported, or `unknown`. [style] is how a share card
   /// looked: `card`, `photo` (the player's photo with the branded strip) or
   /// `photo_clean` (photo without branding); null for non-card shares.
+  /// [source] is the button an invite came from (`friends`, `claim`).
   static Future<void> share({
     required String contentType,
     required String itemId,
     String method = 'unknown',
     String? style,
+    String? source,
   }) =>
       _fa.logShare(
         contentType: contentType,
         itemId: itemId,
         method: method,
-        parameters: style == null ? null : {'style': style},
+        parameters: style == null && source == null
+            ? null
+            : {
+                if (style != null) 'style': style,
+                if (source != null) 'source': source,
+              },
       );
 
   /// An invite link or code reached the app. [source] is how: `link`
