@@ -43,6 +43,7 @@ import 'package:postbox_game/remote_config_service.dart';
 import 'package:postbox_game/services/notification_taps.dart';
 import 'package:postbox_game/services/google_id_token_channel.dart';
 import 'package:postbox_game/services/home_widget_service.dart';
+import 'package:postbox_game/services/install_referrer.dart';
 import 'package:postbox_game/unpacked/unpacked_stats.dart';
 
 /// Extracts the string literals from the first `[ ... ]` array literal that
@@ -489,6 +490,23 @@ void main() {
             reason: '$path should identify itself as source=$expectedSource '
                 'so the entry points stay distinguishable in analytics');
       });
+    });
+  });
+
+  group('install referrer stays in sync (Dart↔Kotlin↔web)', () {
+    final kt = File('android/app/src/main/kotlin/com/code418/postbox_game/'
+            'InstallReferrerChannel.kt')
+        .readAsStringSync();
+
+    test('channel, method and final error code match', () {
+      expect(kt, contains('const val CHANNEL = "${InstallReferrer.name}"'));
+      expect(kt, contains('const val METHOD = "${InstallReferrer.method}"'));
+      expect(kt, contains('-> "${InstallReferrer.unsupported}"'));
+    });
+
+    test('the invite page writes the key the app reads', () {
+      expect(File('web/invite.html').readAsStringSync(),
+          contains('&$kReferrerInviteKey='));
     });
   });
 

@@ -205,7 +205,8 @@ class Analytics {
 
   /// An invite link or code reached the app. [source] is how: `link`
   /// (App Link / Universal Link), `scheme` (the invite page's open-in-app
-  /// button) or `typed` (pasted into the Friends field).
+  /// button), `typed` (pasted into the Friends field) or `install` (carried
+  /// through the Play Store by a new install).
   static Future<void> inviteLinkOpened({required String source}) =>
       _log('invite_link_opened', {'source': source});
 
