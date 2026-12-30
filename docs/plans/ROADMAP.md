@@ -1391,7 +1391,8 @@ Roll out the BQ model with monitoring only first; review prediction quality manu
   Friends screen (`f5c5325`); hosted web pages rebuilt in Tailwind 4, with
   robots.txt, a sitemap, llms.txt and a branded 404 (`1f4daaa`, `e018085`);
   Android prepared for AGP built-in Kotlin, now held back only by
-  `in_app_review` (#240); CI pinned to Flutter 3.47.9 (#247).
+  `in_app_review` (#240); Flutter 3.50.4 and `package:material_ui`, with CI
+  pinned to it and `pubspec.lock` enforced (#248, #274).
 
 ## Open drafts and exploration (no release commitment)
 
@@ -1411,11 +1412,6 @@ Roll out the BQ model with monitoring only first; review prediction quality manu
   releases. Add `/postbox/*` to the AASA only once an iOS build that handles it
   is live. QR stickers on real postboxes are parked (Postal Services Act 2000
   s.86).
-- **#248** — Flutter 3.50 and `package:material_ui` (draft since 19 Nov). CI
-  stays pinned to 3.47.9 until it merges; move the pin in the same change. It
-  wraps flutter_map's attribution widget in the deprecated
-  `MaterialUiCompatibilityBridge`, to remove once flutter_map moves to
-  material_ui.
 - **#113** — Postie avatars. Rebased and reviewed on 30 Dec, still unmerged;
   tracked under v1.7.
 - **#120** — Android XR scaffold (draft, opened 2026-05-15, last touched

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:postbox_game/services/invite_service.dart';
 import 'package:postbox_game/services/invite_share.dart';
 import 'package:postbox_game/theme.dart';
