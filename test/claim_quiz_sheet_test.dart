@@ -129,6 +129,15 @@ Future<void> _settle(WidgetTester tester) =>
     tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)))
         .then((_) => tester.pump());
 
+/// Settles until [done], for work whose real-time cost varies with the machine
+/// (platform channel round trips): one fixed 50 ms wait is too short on a busy
+/// CI runner. Gives up after about 5 s, so the caller's expects still fail.
+Future<void> _settleUntil(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 100 && !done(); i++) {
+    await _settle(tester);
+  }
+}
+
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -520,7 +529,7 @@ void main() {
 
     // Manual retry: still the same attemptId; now the claim succeeds.
     await tester.tap(find.text('Retry'));
-    await _settle(tester);
+    await _settleUntil(tester, () => recorded != null);
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(claimPayloads, hasLength(4));
