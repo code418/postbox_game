@@ -217,6 +217,12 @@ class Analytics {
   /// The account's first ever successful claim (activation).
   static Future<void> firstClaim() => _log('first_claim');
 
+  /// A new player's third claim, [daysSinceFirst] whole days after the first.
+  /// One scan is one claim, however many boxes it took.
+  static Future<void> thirdClaim({required int daysSinceFirst}) => _log(
+      'third_claim',
+      {'days_since_first': daysSinceFirst, 'within_week': daysSinceFirst < 7 ? 1 : 0});
+
   /// The guide's pre-prompt before the system notification prompt was
   /// answered. [accepted] says whether the system prompt was then shown.
   static Future<void> notificationPrePrompt({required bool accepted}) =>
