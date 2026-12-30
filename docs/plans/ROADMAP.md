@@ -871,6 +871,8 @@ Signing in with a second provider on an email that already has an account fails 
 
 ### Basic funnel  (part of #95)
 
+> Built: `third_claim`. The funnels themselves are set up once in the console (marketing plan §5).
+
 Check that the existing events show, in the Firebase console: install → `sign_up` → `first_claim` → third claim, plus `invite_link_opened` → `invite_accepted`. The third claim needs a new event. No BigQuery.
 
 ### Postie avatar creator + surface across app  (was #113, originally v1.2)
