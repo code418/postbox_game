@@ -283,6 +283,28 @@ abstract final class JamesMessages {
     ],
   );
 
+  /// Opening the app with nothing claimed yet.
+  static const firstScanNudge = JamesMessage(
+    'jamesFirstScanNudge',
+    [
+      "No postboxes to your name yet? Let Nearby point you at one, then tap "
+          "Claim when you're standing beside it.",
+      "Your first postbox is out there somewhere. Nearby knows roughly "
+          "which way... the rest is up to your legs.",
+    ],
+  );
+
+  /// After the first claim ever: what to look for next, given the [cypher]
+  /// just claimed (null when it isn't known), and why to come back tomorrow.
+  static String firstClaimNext(String? cypher) {
+    final next = switch (cypher) {
+      'GR' || 'GVR' || 'GVIR' => 'a VR next, for Queen Victoria',
+      _ => 'a GR next, for one of the Georges',
+    };
+    return "That's you off the mark! Keep an eye out for $next... and find "
+        "one tomorrow too, that's how a streak starts.";
+  }
+
   /// Dynamic: multiple postboxes claimed in a single scan.
   /// After a rare claim: points the player at the Share button.
   static const shareNudgeRare = JamesMessage(

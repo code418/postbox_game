@@ -1,7 +1,8 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:postbox_game/admin/admin_abuse_screen.dart';
 import 'package:postbox_game/admin/admin_access.dart';
@@ -19,6 +20,7 @@ import 'package:postbox_game/james_strip.dart';
 import 'package:postbox_game/leaderboard_screen.dart';
 import 'package:postbox_game/nearby.dart';
 import 'package:postbox_game/services/crashlytics_helper.dart';
+import 'package:postbox_game/services/notification_taps.dart';
 import 'package:postbox_game/services/pending_invite_store.dart';
 import 'package:postbox_game/services/pending_postbox_link_store.dart';
 import 'package:postbox_game/postbox_link/postbox_link_screen.dart';
@@ -32,6 +34,12 @@ import 'package:postbox_game/unpacked/unpacked_banner.dart';
 import 'package:postbox_game/unpacked/unpacked_repository.dart';
 import 'package:postbox_game/unpacked/unpacked_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// Whether the player behind [userDoc] has never claimed a postbox. A missing
+/// doc is a brand-new account whose profile is still being created.
+@visibleForTesting
+bool hasNeverClaimed(Map<String, dynamic>? userDoc) =>
+    ((userDoc?['uniquePostboxesClaimed'] as num?)?.toInt() ?? 0) == 0;
 
 class Home extends StatefulWidget {
   const Home({
@@ -65,6 +73,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   bool _showUnpackedBanner = false;
   bool _inviteFlowRunning = false;
   bool _postboxLinkRunning = false;
+
+  /// A recap notification was tapped before the recap had loaded.
+  bool _openUnpackedWhenLoaded = false;
 
   static const _destinations = [
     NavigationDestination(
@@ -129,11 +140,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     // picked up on the first frame; one opened while Home is up bumps the
     // signal.
     PendingInviteStore.signal.addListener(_takePendingInvite);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _takePendingInvite());
     // Postbox links (/postbox/CODE), parked by main.dart the same way.
     PendingPostboxLinkStore.signal.addListener(_takePendingPostboxLink);
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _takePendingPostboxLink());
+    // A tapped notification's destination is parked the same way.
+    NotificationTaps.signal.addListener(_takeNotificationTap);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _takeNotificationTap();
+      _takePendingInvite();
+      _takePendingPostboxLink();
+    });
     CrashlyticsHelper.setContext(
         CrashlyticsHelper.keyActiveTab, _tabName(_selectedIndex));
     // The "Admin · Reports" menu item only appears for users holding the
@@ -148,6 +163,34 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (mounted && isAdmin) setState(() => _isAdmin = true);
     });
     unawaited(_loadUnpacked());
+    unawaited(_nudgeFirstScan());
+  }
+
+  /// The account last checked by [_nudgeFirstScan] in this run of the app, so
+  /// a Home remount (a widget tap) doesn't repeat it.
+  static String? _firstScanCheckedFor;
+
+  /// Points a player who has never claimed at their first postbox. Pushes
+  /// can't reach them: the app only asks for notifications after a claim.
+  Future<void> _nudgeFirstScan() async {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null || uid == _firstScanCheckedFor) return;
+      _firstScanCheckedFor = uid;
+      // Server only: offline, a player this phone hasn't cached looks new.
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get(const GetOptions(source: Source.server));
+      if (!hasNeverClaimed(doc.data())) return;
+      // Let the screen settle before the guide pipes up.
+      await Future<void>.delayed(const Duration(seconds: 3));
+      if (mounted) {
+        _jamesController.show(JamesMessages.firstScanNudge.resolve());
+      }
+    } catch (_) {
+      // Only a nudge.
+    }
   }
 
   /// Offers the annual recap (menu entry + a once-per-year James nudge) when
@@ -162,6 +205,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         await (widget.unpackedRepository ?? UnpackedRepository()).load(uid);
     if (!mounted || recap == null) return;
     setState(() => _unpacked = recap);
+    if (_openUnpackedWhenLoaded) {
+      _openUnpackedWhenLoaded = false;
+      _openUnpacked();
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!(prefs.getBool(unpackedBannerDoneKey(recap.year)) ?? false) &&
@@ -203,6 +250,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     OutboxSync.instance.lastSummary.removeListener(_onFlushSummary);
     PendingInviteStore.signal.removeListener(_takePendingInvite);
     PendingPostboxLinkStore.signal.removeListener(_takePendingPostboxLink);
+    NotificationTaps.signal.removeListener(_takeNotificationTap);
     WidgetsBinding.instance.removeObserver(this);
     _jamesController.dispose();
     super.dispose();
@@ -252,6 +300,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     } finally {
       _postboxLinkRunning = false;
     }
+  }
+
+  /// Opens the screen a tapped notification was about.
+  void _takeNotificationTap() {
+    if (!mounted) return;
+    final target = NotificationTaps.take();
+    if (target == null) return;
+    popToHome(Navigator.of(context));
+    if (target == NotificationTarget.unpacked) {
+      if (_unpacked == null) {
+        _openUnpackedWhenLoaded = true;
+      } else {
+        _openUnpacked();
+      }
+      return;
+    }
+    final index = _tabNames.indexOf(target.name);
+    setState(() => _selectedIndex = index);
+    CrashlyticsHelper.setContext(
+        CrashlyticsHelper.keyActiveTab, _tabName(index));
   }
 
   void _onFlushSummary() {

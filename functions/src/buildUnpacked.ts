@@ -347,7 +347,7 @@ export function shouldNotifyUnpackedReady(fdata: Record<string, unknown> | undef
 export async function sendLaunchNotifications(
   year: number,
   database: Firestore = db,
-  send: (uid: string, title: string, body: string) => Promise<void> = sendToUser,
+  send: typeof sendToUser = sendToUser,
 ): Promise<number> {
   const players = await summaryRef(database, year).collection("players").get();
   const docs = players.docs;
@@ -377,6 +377,7 @@ export async function sendLaunchNotifications(
           d.id,
           `Your ${year} Postboxes Unpacked 📮`,
           launchNotifyBody(d.data() as Pick<UnpackedStats, "year" | "uniquePostboxes">),
+          "unpacked",
         ),
       ),
     );

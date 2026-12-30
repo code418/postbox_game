@@ -7,6 +7,7 @@ import { onUserDeleted } from "./onUserDeleted";
 import { updateDisplayName } from "./updateDisplayName";
 import { newDayScoreboard } from "./newDayScoreboard";
 import { streakReminder } from "./streakReminder";
+import { firstWeekNudge } from "./firstWeekNudge";
 import { registerFcmToken, onFriendAdded } from "./_notifications";
 import { userClaimHistory } from "./userClaimHistory";
 import { submitReport, reviewReport } from "./reports";
@@ -27,6 +28,7 @@ export {
   updateDisplayName,
   newDayScoreboard,
   streakReminder,
+  firstWeekNudge,
   registerFcmToken,
   onFriendAdded,
   userClaimHistory,

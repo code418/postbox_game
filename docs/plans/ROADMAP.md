@@ -8,7 +8,7 @@ and fixes rather than a roadmap release. Each release names a **theme** and a
 **ship gate**; items inside it can be re-ordered freely.
 
 **Last reviewed: 2026-12-30** against `master`, the open PRs, the code and
-production data. v1.2 to v1.6 are shipped; the next release is v1.7. Loose ends
+production data. v1.2 to v1.6 are shipped; v1.7 is in flight. Loose ends
 from shipped releases are collected under [Open carry-overs](#open-carry-overs).
 
 **Re-planned 2026-12-30** around recruiting players, sharing, and keeping the
@@ -46,7 +46,7 @@ should build on its pieces (see that item).
 | **v1.4** | Trust & safety (GDPR, anti-cheat) | Done |
 | **v1.5** | Resilience & offline play | Done |
 | **v1.6** | Reach (iOS + Sign in with Apple) | Done |
-| **v1.7** | Recruit and activate (invites, first week, Postie avatar) | Next (Queued) |
+| **v1.7** | Recruit and activate (invites, first week, Postie avatar) | In flight (6 of 8 items merged) |
 | **v1.8** | Weekly habit (recap, Cypher of the Week, challenges) | Queued |
 | **v1.9** | Collection (album, badges, streak rewards) | Deferred |
 | **v2.0** | Tours, maps and languages | Deferred |
@@ -109,9 +109,8 @@ a feature, so none of them blocks v1.7. The first three were checked on
   manifest flag. The runtime toggle is persisted by the SDK, so the exposure is
   probably limited to first launch. Confirm, then add the key or drop the item.
 - **Sign in with Apple follow-ups** (from v1.6):
-  - No account-linking policy: nothing in `lib/` handles
-    `account-exists-with-different-credential`, which three providers make
-    routine. A clear message is now a v1.7 item.
+  - Accounts aren't linked automatically. A second provider on an existing
+    email gets a clear message (#285, merged for v1.7).
   - Apple token revocation on deletion is best-effort. Only the native iOS
     flow yields the authorisation code, and revocation needs the provider's
     OAuth code-flow keys in the Firebase console. Confirm those are set.
@@ -819,14 +818,14 @@ callables, so until this is wired the iOS build cannot successfully call `startS
 
 ---
 
-## v1.7 — Recruit and activate  (Next — Queued)
+## v1.7 — Recruit and activate  (In flight)
 
-> **Status (2026-12-30)**: re-planned to put recruitment first. **#113** (Postie
-> avatars) was rebased and reviewed on 30 Dec and is still unmerged; **#249**
-> (postbox links) is a draft; nothing else has started. January is the biggest
-> recruitment window in the marketing plan, so ship this in small app releases,
-> starting with the invite prompt and notification taps, rather than waiting for
-> all of it.
+> **Status (2026-12-30)**: six of the eight items are merged (#285 to #290) but
+> not yet released or deployed. **#113** (Postie avatars) is ready once it has
+> been checked on a real account; **#249** (postbox links) is a draft until it
+> has been tested on devices. January is the biggest recruitment window in the
+> marketing plan, so release the merged items first rather than waiting for
+> those two.
 
 **Theme**: give every player an easy moment to bring someone in, and get the people who arrive through their first week.
 
@@ -838,28 +837,51 @@ callables, so until this is wired the iOS build cannot successfully call `startS
 
 **Ship gate**: eight weeks after release: 20 weekly claimers; 10 new accounts from accepted invites; half of new players making a third claim within 7 days. These are starting guesses, as counts because percentages of daily users mean little at this size. All three can be read from Firestore (`claims`, `referrals`), so analytics opt-outs don't skew them. Count one scan as one claim, since a single scan can take several boxes.
 
-### Invite prompt at good moments  (new)
+### Releasing the merged items
 
-The invite link is only offered on the Friends tab. Offer "Invite a friend" on the claim success sheet after a rare find or a streak milestone, and on the v1.8 recap once it exists.
+1. Try them on real devices: tap a real notification on Android and iPhone with
+   the app closed, in the background and open; and install from the Play Store
+   through an invite link (an internal testing track will do).
+2. Release the Android and iOS apps.
+3. **Only then `firebase deploy --only functions`.** The first-week push has no
+   flag, so it starts at the first 11:00 after any functions deploy from
+   `master`, and older app versions have no switch for it. If functions must go
+   out sooner, add a flag first.
+4. In the Firebase console, build the two funnels (marketing plan §5) and check
+   that `third_claim` arrives. `first_claim` counts from before this release are
+   too high: it was logged again daily for a player re-claiming a single box.
+
+### Invite prompt at good moments  (#289, merged)
+
+> Built for the claim sheet. The recap gets one when it ships (v1.8).
+
+The invite link was only offered on the Friends tab. Offer "Invite a friend" on the claim success sheet after a rare find or a streak milestone, and on the v1.8 recap once it exists.
 
 - Sends the player's own invite link through the share sheet (`buildInviteMessage`), so accepting adds both as friends.
 - **Keep it separate from the share card.** The card is public, so it carries the generic `/get` link; the invite is a private message to someone the player knows.
 - Put it inline on the sheet, not in a dialog: `_afterClaimProfile` already allows at most one dialog per claim (notifications, then rating).
 - Log it as `share` with content type `invite` and a source, so the Friends tab and the claim sheet can be told apart.
 
-### First-week nudges  (new)
+### First-week nudges  (#288, merged)
+
+> Built: `firstWeekNudge` (11:00 daily) and the guide's two lines. Deploy the
+> functions only after the app release (see above).
 
 - After the first claim, the guide says what to do next: the next cypher to look for, and that tomorrow starts a streak.
 - One push on day 2 and one on day 5 for new players who haven't claimed again, then stop. Give them a switch in Settings, and never send one on the same day as the streak reminder.
 - Pushes only reach players who allowed notifications, which the app asks after a first claim. Someone who signs up and never claims can only be helped in the app: a first-scan nudge after sign-in.
 
-### Notification taps open the right screen  (new)
+### Notification taps open the right screen  (#287, merged)
 
-Nothing in `lib/` handles a tapped notification, so every push opens the default tab. Send a destination with each push and route it: friend and overtake pushes to Friends or the leaderboard, streak and first-week pushes to Claim, a challenge to that challenge. Cover a cold start as well as a backgrounded app, and hold the destination until sign-in, as invite links do.
+> Built. Challenges add their own target when they ship.
 
-### Invite codes that survive install  (new)
+Nothing handled a tapped notification, so every push opened the default tab. Send a destination with each push and route it: friend and overtake pushes to Friends or the leaderboard, streak and first-week pushes to Claim, a challenge to that challenge. Cover a cold start as well as a backgrounded app, and hold the destination until sign-in, as invite links do.
 
-The invite page already puts the code in the Play Store link's `referrer`; the Android app never reads it. Read it once on first launch, so a new player gets the "Add as a friend?" prompt without tapping the link again. Feed it into the existing `PendingInviteStore`. iPhone has no equivalent: there the player taps the link again or types the code.
+### Invite codes that survive install  (#290, merged)
+
+> Built. Only a real install from the Play Store can prove it: check on an internal testing track.
+
+The invite page already puts the code in the Play Store link's `referrer`, but the Android app never read it. Read it once on first launch, so a new player gets the "Add as a friend?" prompt without tapping the link again. Feed it into the existing `PendingInviteStore`. iPhone has no equivalent: there the player taps the link again or types the code.
 
 ### Postbox links  (#249)
 
@@ -867,11 +889,15 @@ The invite page already puts the code in the Play Store link's `referrer`; the A
 
 A public page per postbox, links into the claim flow, and an opt-in QR code on share cards. It gives people without the app something worth opening. Constraints and deploy order are under [Open drafts](#open-drafts-and-exploration-no-release-commitment). Test end to end on a real Android phone and iPhone first.
 
-### Clear message for an existing email  (from v1.6)
+### Clear message for an existing email  (#285, merged; from v1.6)
 
-Signing in with a second provider on an email that already has an account fails with `account-exists-with-different-credential`, which nothing handles. Say plainly that the email already uses another sign-in method and ask the player to use that one. Automatic linking can wait.
+> Built: phone, registration and watch. Automatic linking is still out.
 
-### Basic funnel  (part of #95)
+Signing in with a second provider on an email that already has an account fails with `account-exists-with-different-credential`, which nothing handled. Say plainly that the email already uses another sign-in method and ask the player to use that one. Automatic linking can wait.
+
+### Basic funnel  (#286, merged; part of #95)
+
+> Built: `third_claim`. The funnels themselves are set up once in the console (marketing plan §5).
 
 Check that the existing events show, in the Firebase console: install → `sign_up` → `first_claim` → third claim, plus `invite_link_opened` → `invite_accepted`. The third claim needs a new event. No BigQuery.
 
@@ -1380,7 +1406,8 @@ Roll out the BQ model with monitoring only first; review prediction quality manu
   Friends screen (`f5c5325`); hosted web pages rebuilt in Tailwind 4, with
   robots.txt, a sitemap, llms.txt and a branded 404 (`1f4daaa`, `e018085`);
   Android prepared for AGP built-in Kotlin, now held back only by
-  `in_app_review` (#240); CI pinned to Flutter 3.47.9 (#247).
+  `in_app_review` (#240); Flutter 3.50.4 and `package:material_ui`, with CI
+  pinned to it and `pubspec.lock` enforced (#248, #274).
 
 ## Open drafts and exploration (no release commitment)
 
@@ -1398,13 +1425,9 @@ Roll out the BQ model with monitoring only first; review prediction quality manu
   home postbox is. The backend isn't deployed and it has never been tested end
   to end on a device. Deploy order: indexes + rules → functions → hosting → app
   releases. Add `/postbox/*` to the AASA only once an iOS build that handles it
-  is live. QR stickers on real postboxes are parked (Postal Services Act 2000
+  is live. Merge `master` into it again first: it conflicts now that #285 to
+  #290 have landed (keep both sides). QR stickers on real postboxes are parked (Postal Services Act 2000
   s.86).
-- **#248** — Flutter 3.50 and `package:material_ui` (draft since 19 Nov). CI
-  stays pinned to 3.47.9 until it merges; move the pin in the same change. It
-  wraps flutter_map's attribution widget in the deprecated
-  `MaterialUiCompatibilityBridge`, to remove once flutter_map moves to
-  material_ui.
 - **#113** — Postie avatars. Rebased and reviewed on 30 Dec, still unmerged;
   tracked under v1.7.
 - **#120** — Android XR scaffold (draft, opened 2026-05-15, last touched

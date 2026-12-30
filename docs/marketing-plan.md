@@ -387,7 +387,7 @@ A courtesy introduction, not a request for promotion. The real ask is the 175th 
 
 The moment that matters is the **first claim**. Until then the player has only watched an intro and signed in.
 
-- **The funnel, now measurable in Firebase Analytics:** `first_open` → `tutorial_complete` → `sign_up` → first scan (`scan_started`) → `first_claim`. Check it weekly in the dashboard (§11). The biggest drop is the step to fix next.
+- **The funnel, now measurable in Firebase Analytics:** `first_open` → `tutorial_complete` → `sign_up` → first scan (`scan_started`) → `first_claim` → `third_claim`. For invites it's `invite_link_opened` → `invite_accepted`. Build both once as funnel explorations (Google Analytics → Explore → Funnel exploration, one step per event, open funnel off). Players who turned analytics off don't appear, so read the shape, not the totals. Check it weekly in the dashboard (§11). The biggest drop is the step to fix next.
 - **Notification permission timing (built).** The app used to ask for push permission straight after login, before any value. iOS only asks once, and streak reminders and friend pushes depend on that permission. The ask now comes **after the first successful claim**, behind a one-line pre-prompt from the guide. Expect a higher opt-in rate on iOS, and watch the pre-prompt accept rate in analytics.
 - **Store-page conversion** (App Store Connect product page views → first-time downloads; Play store listing visitors → acquirers) is improved by the listing experiments and seasonal promotional text in §4.1.
 - **Later candidates** (§12), once the funnel shows where people stall:
@@ -435,7 +435,7 @@ Postbox of the Day is parked: with about 10 active players, one box is out of re
 1. **Every player gets an invite code:** 8 characters, unambiguous letters and digits (no I, L, O or U). It's short enough to read out or type.
 2. **The invite link** is `https://the-postbox-game.web.app/invite/<CODE>`. The Friends tab's "Invite friends to play" now shares just this link.
 3. **If the friend has the app,** the link opens it directly (App Links on Android, Universal Links on iPhone). The app shows "Add [name] as a friend?", and accepting adds both players to each other's friends list. The inviter gets the existing "New friend!" push, which is their reward signal.
-4. **If they don't have the app,** the invite page shows the code, store badges and an "Open in the app" button. On Android the app can pick the code up after install (an optional install-referrer step). On iPhone they tap the link again after installing, or type the code into the Friends tab.
+4. **If they don't have the app,** the invite page shows the code, store badges and an "Open in the app" button. On Android the app picks the code up after install, from the Play Store link. On iPhone they tap the link again after installing, or type the code into the Friends tab.
 5. **A link opened while signed out** survives the intro and sign-up, and the friend prompt appears once they're in.
 6. **"Added you"** on the Friends tab lists people who added you and offers a one-tap add back. Profiles opened from the leaderboard and county map have an "Add friend" button.
 
@@ -560,7 +560,7 @@ If a week is squeezed, cut in this order: the queued move first, then social. Ke
 | App Store In-App Events | **Now** (per event) | Free discovery surface |
 | Data-led press, 2 bursts | **Now** | The data is the story |
 | Instagram and Facebook, monthly batch | **Now** | Minimal time, reserves the name |
-| Android install referrer (code survives install) | Next (v1.7) | Optional Phase 3; small engineering job |
+| Android install referrer (code survives install) | **Built** (v1.7) | One less step for a friend who installs from an invite |
 | Weekly recap share card | Later (v1.8) | Retention plus referral in one |
 | Cypher of the Week | Later (v1.8) | Weekly reason to play that anyone in the UK can join |
 | Postbox of the Day | Parked | One box is out of reach for most players at this size |
@@ -591,6 +591,7 @@ If a week is squeezed, cut in this order: the queued move first, then social. Ke
 | Store conversion | App Store Connect (product page views → downloads); Play Console (listing visitors → acquirers) | Stable or rising after each listing change |
 | Sign-up rate | Firebase: `first_open` → `sign_up` (now logged for Google and Apple too) | Rising |
 | Activation | Firebase: `tutorial_complete` → `first_claim` within 24 hours | The biggest drop is the next thing to fix |
+| Settling in | Firebase: `first_claim` → `third_claim` where `within_week` is 1 (app claims only, not the watch, the car or claims settled after being offline) | Half of new players (ROADMAP v1.7) |
 | D7 retention | Firebase Analytics retention cohorts | Doesn't fall as volume grows |
 | Invites sent | Firebase: `share` where content type is invite | Rises with weekly active players |
 | Invites opened and accepted | Firebase: `invite_link_opened`, `invite_accepted` | Acceptance rate above 30% of opens |

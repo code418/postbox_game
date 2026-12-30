@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:postbox_game/services/notification_taps.dart';
 
 /// Manages local notifications fired when the user arrives at their route
 /// destination.
@@ -41,7 +42,12 @@ class RouteNotifications {
     );
 
     try {
-      await _plugin.initialize(settings: initSettings);
+      // The plugin is one shared instance and keeps only the last callback it
+      // was given, so this must pass the same one as NotificationService.
+      await _plugin.initialize(
+        settings: initSettings,
+        onDidReceiveNotificationResponse: NotificationTaps.onLocalTap,
+      );
 
       // Create the Android notification channel.
       await _plugin

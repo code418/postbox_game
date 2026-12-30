@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:postbox_game/authentication_bloc/bloc.dart';
 import 'package:postbox_game/services/claim_outbox.dart';
@@ -39,7 +39,9 @@ import 'package:postbox_game/notification_service.dart';
 import 'package:postbox_game/remote_config_service.dart';
 import 'package:postbox_game/deep_links.dart';
 import 'package:postbox_game/services/crashlytics_helper.dart';
+import 'package:postbox_game/services/notification_taps.dart';
 import 'package:postbox_game/services/pending_invite_store.dart';
+import 'package:postbox_game/services/install_referrer.dart';
 import 'package:postbox_game/services/pending_postbox_link_store.dart';
 import 'package:postbox_game/services/telemetry_consent.dart';
 import 'package:postbox_game/route/destination_picker_screen.dart';
@@ -121,6 +123,7 @@ void main() async {
   await HomeWidgetService.init();
   await _checkInitialWidgetLaunch();
   await RouteNotifications.initialise();
+  unawaited(NotificationTaps.init());
   // Defaults serve immediately; the fetch runs in the background so the splash
   // never blocks on a Remote Config round-trip. Errors are logged and swallowed
   // inside init().
@@ -129,6 +132,9 @@ void main() async {
   // whenever the link returns. Both are best-effort and never block startup.
   unawaited(ConnectivityService.instance.init());
   OutboxSync.instance.start();
+  // The invite a new Android player installed from, if any. Home picks it up
+  // like a tapped invite link.
+  unawaited(InstallReferrer.checkOnce());
   runApp(const PostboxGame());
 }
 

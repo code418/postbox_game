@@ -28,6 +28,10 @@ class PendingInviteStore {
     signal.value++;
   }
 
+  /// Whether a code is parked, without taking it.
+  static Future<bool> hasPending() async =>
+      (await SharedPreferences.getInstance()).containsKey(_keyCode);
+
   /// Returns the parked code and clears it, so each link is acted on once.
   /// Null when nothing is parked or it is older than [maxAge].
   static Future<String?> take({DateTime? now}) async {

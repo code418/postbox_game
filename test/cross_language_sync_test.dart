@@ -40,8 +40,10 @@ import 'package:postbox_game/app_preferences.dart';
 import 'package:postbox_game/deep_links.dart';
 import 'package:postbox_game/monarch_info.dart';
 import 'package:postbox_game/remote_config_service.dart';
+import 'package:postbox_game/services/notification_taps.dart';
 import 'package:postbox_game/services/google_id_token_channel.dart';
 import 'package:postbox_game/services/home_widget_service.dart';
+import 'package:postbox_game/services/install_referrer.dart';
 import 'package:postbox_game/unpacked/unpacked_stats.dart';
 import 'package:postbox_game/widgets/share_card.dart';
 
@@ -492,6 +494,23 @@ void main() {
     });
   });
 
+  group('install referrer stays in sync (Dart↔Kotlin↔web)', () {
+    final kt = File('android/app/src/main/kotlin/com/code418/postbox_game/'
+            'InstallReferrerChannel.kt')
+        .readAsStringSync();
+
+    test('channel, method and final error code match', () {
+      expect(kt, contains('const val CHANNEL = "${InstallReferrer.name}"'));
+      expect(kt, contains('const val METHOD = "${InstallReferrer.method}"'));
+      expect(kt, contains('-> "${InstallReferrer.unsupported}"'));
+    });
+
+    test('the invite page writes the key the app reads', () {
+      expect(File('web/invite.html').readAsStringSync(),
+          contains('&$kReferrerInviteKey='));
+    });
+  });
+
   group('Google ID token channel stays in sync (Dart↔Kotlin)', () {
     // The watch signs in through this channel. A name that drifts on either
     // side fails only on the wrist (MissingPluginException), and a renamed
@@ -524,6 +543,29 @@ void main() {
         GoogleIdTokenChannel.providerConfiguration,
         'unknown',
       });
+    });
+  });
+
+  group('notification targets stay in sync', () {
+    // A name only one side knows makes a tap open the wrong screen silently.
+    test('NotificationTarget (Dart) == PUSH_TARGETS (TS)', () {
+      final ts = File('functions/src/_notifications.ts').readAsStringSync();
+      final body = RegExp(r'PUSH_TARGETS = \[([^\]]*)\]').firstMatch(ts);
+      expect(body, isNotNull, reason: 'PUSH_TARGETS not found');
+      final names = RegExp('"([^"]+)"')
+          .allMatches(body!.group(1)!)
+          .map((m) => m.group(1)!)
+          .toSet();
+      expect(names, NotificationTarget.values.map((t) => t.name).toSet());
+    });
+
+    test('every target but the recap is one of Home\'s tabs', () {
+      final home = File('lib/home.dart').readAsStringSync();
+      final tabs = RegExp(r'_tabNames = \[([^\]]*)\]').firstMatch(home)!;
+      for (final t in NotificationTarget.values) {
+        if (t == NotificationTarget.unpacked) continue;
+        expect(tabs.group(1), contains("'${t.name}'"));
+      }
     });
   });
 
