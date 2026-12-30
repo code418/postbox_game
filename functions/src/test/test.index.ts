@@ -4228,15 +4228,32 @@ describe("maxDailyFromClaims", () => {
   });
 });
 
-import { performReview, type PerformReviewOptions } from "../reports";
+import { performReview, reopenReport, type PerformReviewOptions } from "../reports";
 
 describe("performReview (unit, mock Firestore)", () => {
   type Doc = Record<string, unknown>;
   type SetCall = { path: string; data: Doc; merge: boolean };
 
-  function makeReviewDb(initial: Record<string, Doc>) {
+  /** `afterFirstGet` runs once, straight after the first read of a path: it
+   *  stands in for another reviewer writing in between. */
+  function makeReviewDb(initial: Record<string, Doc>, afterFirstGet?: { path: string; run: (store: Map<string, Doc>) => void }) {
     const store = new Map<string, Doc>(Object.entries(initial));
     const sets: SetCall[] = [];
+    let raced = false;
+    const read = (path: string) => {
+      const d = store.get(path);
+      const snap = { exists: d !== undefined, data: () => d };
+      if (!raced && afterFirstGet?.path === path) {
+        raced = true;
+        afterFirstGet.run(store);
+      }
+      return snap;
+    };
+    const write = (path: string, data: Doc, opts?: { merge?: boolean }) => {
+      const merge = opts?.merge === true;
+      sets.push({ path, data, merge });
+      store.set(path, merge ? { ...(store.get(path) ?? {}), ...data } : data);
+    };
     const db = {
       collection: (c: string) => ({
         doc: (id: string) => {
@@ -4245,17 +4262,20 @@ describe("performReview (unit, mock Firestore)", () => {
             id,
             path,
             async get() {
-              const d = store.get(path);
-              return { exists: d !== undefined, data: () => d };
+              return read(path);
             },
             async set(data: Doc, opts?: { merge?: boolean }) {
-              const merge = opts?.merge === true;
-              sets.push({ path, data, merge });
-              store.set(path, merge ? { ...(store.get(path) ?? {}), ...data } : data);
+              write(path, data, opts);
             },
           };
         },
       }),
+      async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+        return fn({
+          get: async (ref: { path: string }) => read(ref.path),
+          set: (ref: { path: string }, data: Doc, opts?: { merge?: boolean }) => write(ref.path, data, opts),
+        });
+      },
     };
     return { db: db as unknown as import("firebase-admin").firestore.Firestore, sets, store };
   }
@@ -4295,6 +4315,77 @@ describe("performReview (unit, mock Firestore)", () => {
     assert.strictEqual(sets[0].data.reviewedBy, "admin1");
     assert.strictEqual(sets[0].data.reviewNote, "Duplicate");
     assert.strictEqual(saved.length, 0);
+  });
+
+  it("a reject never overwrites a report another reviewer accepted in the meantime", async () => {
+    const { db, sets, store } = makeReviewDb({ "reports/r1": { ...pendingMissing } }, {
+      path: "reports/r1",
+      run: (s) => s.set("reports/r1", { ...pendingMissing, status: "accepted", reviewedBy: "other" }),
+    });
+    const { bucket } = makeBucket();
+    assert.strictEqual(await code(performReview(db, bucket, "admin1", { reportId: "r1", decision: "reject" }, opts())), "failed-precondition");
+    assert.strictEqual(sets.length, 0);
+    assert.strictEqual(store.get("reports/r1")?.status, "accepted");
+    assert.strictEqual(store.get("reports/r1")?.reviewedBy, "other");
+  });
+
+  describe("reopenReport", () => {
+    const rejected = { ...pendingMissing, status: "rejected", reviewedBy: "admin0", reviewedAt: admin.firestore.Timestamp.fromMillis(1000), reviewNote: "Couldn't confirm" };
+
+    it("puts a rejected report back in the queue and keeps the old review", async () => {
+      const { db, sets, store } = makeReviewDb({ "reports/r1": { ...rejected } });
+      await reopenReport(db, "admin1", "r1");
+      assert.strictEqual(sets.length, 1);
+      const w = sets[0];
+      assert.strictEqual(w.path, "reports/r1");
+      assert.strictEqual(w.merge, true);
+      assert.strictEqual(w.data.status, "pending");
+      // reviewedAt must go: the retention sweep ranges on it, and a pending
+      // report must not have its photos purged.
+      assert.ok(isDelete(w.data.reviewedAt));
+      assert.ok(isDelete(w.data.reviewedBy));
+      assert.ok(isDelete(w.data.reviewNote));
+      const history = w.data.reviewHistory as Array<Record<string, unknown>>;
+      assert.strictEqual(history.length, 1);
+      assert.strictEqual(history[0].status, "rejected");
+      assert.strictEqual(history[0].reviewedBy, "admin0");
+      assert.strictEqual(history[0].reviewNote, "Couldn't confirm");
+      assert.strictEqual(history[0].reopenedBy, "admin1");
+      assert.ok(history[0].reopenedAt instanceof admin.firestore.Timestamp);
+      assert.strictEqual(store.get("reports/r1")?.status, "pending");
+    });
+
+    it("appends to an existing review history", async () => {
+      const earlier = { status: "rejected", reviewedBy: "a", reviewNote: null, reopenedBy: "b" };
+      const { db, sets } = makeReviewDb({ "reports/r1": { ...rejected, reviewHistory: [earlier] } });
+      await reopenReport(db, "admin1", "r1");
+      const history = sets[0].data.reviewHistory as Array<Record<string, unknown>>;
+      assert.strictEqual(history.length, 2);
+      assert.deepStrictEqual(history[0], earlier);
+    });
+
+    it("only reopens rejections, never accepts or pending reports", async () => {
+      const { db, sets } = makeReviewDb({
+        "reports/acc": { ...rejected, status: "accepted" },
+        "reports/pen": { ...pendingMissing },
+      });
+      assert.strictEqual(await code(reopenReport(db, "a", "acc")), "failed-precondition");
+      assert.strictEqual(await code(reopenReport(db, "a", "pen")), "failed-precondition");
+      assert.strictEqual(sets.length, 0);
+    });
+
+    it("refuses once data retention has removed the photos and note", async () => {
+      const { db, sets } = makeReviewDb({ "reports/r1": { ...rejected, mediaPurgedAt: admin.firestore.Timestamp.fromMillis(5) } });
+      assert.strictEqual(await code(reopenReport(db, "a", "r1")), "failed-precondition");
+      assert.strictEqual(sets.length, 0);
+    });
+
+    it("validates the id and reports a missing report", async () => {
+      const { db } = makeReviewDb({});
+      assert.strictEqual(await code(reopenReport(db, "a", "x/y")), "invalid-argument");
+      assert.strictEqual(await code(reopenReport(db, "a", "")), "invalid-argument");
+      assert.strictEqual(await code(reopenReport(db, "a", "nope")), "not-found");
+    });
   });
 
   it("validates decision and reportId before reading anything", async () => {
@@ -6569,6 +6660,39 @@ describe("Unpacked: pure helpers", () => {
     });
   });
 
+  describe("monarchKeyFor", () => {
+    it("keeps every known cypher", () => {
+      for (const m of KNOWN_MONARCHS) assert.strictEqual(unpacked.monarchKeyFor(m), m);
+    });
+    it("counts plain, raw OSM and malformed values as NONE", () => {
+      for (const m of [undefined, null, "", "no", "none", "eiir", "VR;GR", 7]) {
+        assert.strictEqual(unpacked.monarchKeyFor(m), "NONE", String(m));
+      }
+    });
+  });
+
+  describe("displayReference", () => {
+    it("leaves a single reference alone, tidying its spaces", () => {
+      assert.strictEqual(unpacked.displayReference("BS5 207"), "BS5 207");
+      assert.strictEqual(unpacked.displayReference("  M4  361D "), "M4 361D");
+    });
+    it("says a shared postcode district once", () => {
+      assert.strictEqual(unpacked.displayReference("BS37 1022;BS37 1023"), "BS37 1022 & 1023");
+      assert.strictEqual(unpacked.displayReference("W1K 54; W1K 254"), "W1K 54 & 254");
+      assert.strictEqual(unpacked.displayReference("LS2 1;LS2 2;LS2 3"), "LS2 1, 2 & 3");
+    });
+    it("keeps whole references when the districts differ", () => {
+      assert.strictEqual(unpacked.displayReference("M4 1;M5 2"), "M4 1 & M5 2");
+      assert.strictEqual(unpacked.displayReference("A;B"), "A & B");
+    });
+    it("drops empty parts and repeats", () => {
+      assert.strictEqual(unpacked.displayReference("BS1 1;;BS1 1;"), "BS1 1");
+      assert.strictEqual(unpacked.displayReference(";"), null);
+      assert.strictEqual(unpacked.displayReference(""), null);
+      assert.strictEqual(unpacked.displayReference(undefined), null);
+    });
+  });
+
   describe("isoWeekday", () => {
     it("numbers Monday 1 through Sunday 7", () => {
       assert.strictEqual(unpacked.isoWeekday("2026-11-30"), 1); // Monday
@@ -6660,6 +6784,32 @@ describe("Unpacked: pure helpers", () => {
     });
     it("treats a malformed friends field as none", () => {
       assert.deepStrictEqual(unpacked.friendAwardsFor("me", null, stats), []);
+    });
+  });
+
+  describe("awardFieldFor", () => {
+    const st = (daysActive: number, uniquePostboxes: number) => ({ daysActive, uniquePostboxes });
+    const stats = new Map([
+      ["mike", st(146, 405)], ["jim", st(129, 285)], ["doc", st(104, 216)], ["rich", st(81, 204)],
+      ["me", st(13, 16)], ["idle", st(0, 0)],
+    ]);
+    it("judges the namesake against everyone, though he has no friends", () => {
+      assert.deepStrictEqual(unpacked.awardFieldFor("mike", [], stats, "mike"), [
+        { uid: "jim", daysActive: 129, uniquePostboxes: 285 },
+        { uid: "doc", daysActive: 104, uniquePostboxes: 216 },
+        { uid: "rich", daysActive: 81, uniquePostboxes: 204 },
+      ]);
+      assert.deepStrictEqual(unpacked.awardFieldFor("mike", undefined, stats, "mike").length, 3);
+    });
+    it("keeps everyone else to their friends", () => {
+      assert.deepStrictEqual(unpacked.awardFieldFor("me", ["rich"], stats, "mike"),
+        [{ uid: "rich", daysActive: 81, uniquePostboxes: 204 }]);
+      assert.deepStrictEqual(unpacked.awardFieldFor("me", [], stats, "mike"), []);
+    });
+    it("names the real namesake by default", () => {
+      const field = unpacked.awardFieldFor(unpacked.AWARD_NAMESAKE_UID, [],
+        new Map([[unpacked.AWARD_NAMESAKE_UID, st(1, 1)], ["jim", st(2, 2)]]));
+      assert.deepStrictEqual(field, [{ uid: "jim", daysActive: 2, uniquePostboxes: 2 }]);
     });
   });
 
@@ -6782,6 +6932,32 @@ describe("Unpacked: pure helpers", () => {
       assert.deepStrictEqual(s.friendStreaks, []);
       assert.deepStrictEqual(s.friendAwards, []);
       assert.deepStrictEqual(s.topScorerDays, { friends: 0, everyone: 0 });
+    });
+
+    it("counts an unrecognised cypher (an old import's raw \"no\") as a plain box", () => {
+      const acc = new unpacked.UnpackedAccumulator("u1", 2026);
+      acc.add(claim("2026-04-24", "x", 2, "no"));
+      acc.add(claim("2026-04-25", "x", 2, "no"));
+      acc.add(claim("2026-04-26", "y", 2, "EIIR"));
+      acc.add(claim("2026-04-27", "z", 2, ""));
+      const s = unpacked.finalizeUnpacked(acc, new Map())!;
+      assert.deepStrictEqual(s.monarchCounts, { NONE: 3, EIIR: 1 });
+      // The earliest 2-point claim is the "no" box: a plain find, not a "no" one.
+      assert.strictEqual(s.rarestFind.postboxId, "x");
+      assert.strictEqual(s.rarestFind.monarch, null);
+      assert.strictEqual(s.favouritePostboxes[0].monarch, null);
+    });
+
+    it("tidies OSM multi-references on the favourite and rarest boxes", () => {
+      const acc = new unpacked.UnpackedAccumulator("u1", 2026);
+      acc.add(claim("2026-05-01", "a", 7, "VR"));
+      acc.add(claim("2026-05-02", "a", 7, "VR"));
+      const meta = new Map<string, unpacked.PostboxMeta>([
+        ["a", { county: "Avon", reference: "BS37 1022;BS37 1023" }],
+      ]);
+      const s = unpacked.finalizeUnpacked(acc, meta)!;
+      assert.strictEqual(s.rarestFind.reference, "BS37 1022 & 1023");
+      assert.strictEqual(s.favouritePostboxes[0].reference, "BS37 1022 & 1023");
     });
 
     it("ranks favourite postboxes by days claimed, then rarity, keeping at most three", () => {
@@ -7089,6 +7265,27 @@ describe("Unpacked: buildUnpackedSnapshots (mock Firestore)", () => {
     assert.strictEqual(h.daysSoFar, 335);
   });
 
+  it("gives the award's namesake a podium of the whole game's top hunters", async () => {
+    const mike = unpacked.AWARD_NAMESAKE_UID;
+    const { db, writes } = makeDb(
+      [
+        { id: "m1", userid: mike, dailyDate: "2026-04-01", points: 2, postboxes: "/postbox/p1" },
+        { id: "m2", userid: mike, dailyDate: "2026-04-02", points: 2, postboxes: "/postbox/p1" },
+        { id: "a1", userid: "alice", dailyDate: "2026-04-01", points: 2, postboxes: "/postbox/p2" },
+      ],
+      {},
+      { [mike]: { friends: [] }, alice: { friends: [] } },
+    );
+    await buildUnpackedSnapshots(2026, db, "2026-12-01");
+    assert.deepStrictEqual(writes.get(`unpacked/2026/players/${mike}`)!.friendAwards,
+      [{ uid: "alice", daysActive: 1, uniquePostboxes: 1 }]);
+    // The app words his card for a field of everyone.
+    assert.strictEqual(writes.get(`unpacked/2026/players/${mike}`)!.awardField, "everyone");
+    // Everyone else is still judged among their friends only.
+    assert.deepStrictEqual(writes.get("unpacked/2026/players/alice")!.friendAwards, []);
+    assert.ok(!("awardField" in writes.get("unpacked/2026/players/alice")!));
+  });
+
   it("lists other counties only where another player claimed too", async () => {
     const c = (id: string, userid: string, box: string) =>
       ({ id, userid, dailyDate: "2026-06-01", points: 2, postboxes: `/postbox/${box}` });
@@ -7221,7 +7418,7 @@ import {
   type StoredReport,
 } from "../_reportContext";
 import { planOsmBatch, suggestedChangesetComment, type OsmBatchCandidate } from "../_osmBatch";
-import { REJECT_PRESETS, parseNote } from "../reports";
+import { DUPLICATE_REJECT_NOTES, REJECT_PRESETS, parseNote } from "../reports";
 import type { NearbyPostboxDto, OsmNearbyNodeDto } from "../_reviewTypes";
 
 /**
@@ -7235,34 +7432,57 @@ function makeFakeDb(collections: Record<string, Record<string, Record<string, un
     const data = collections[coll]?.[id];
     return { id, exists: data !== undefined, data: () => data, ref: { id, path: `${coll}/${id}` } };
   };
-  const query = (coll: string, filters: Array<[string, unknown]>, range?: { start: string; end: string }, limit?: number) => ({
-    where: (field: string, op: string, value: unknown) => {
-      if (op !== "==") throw new Error(`fake db: unsupported op ${op}`);
-      return query(coll, [...filters, [field, value]], range, limit);
-    },
-    limit: (n: number) => query(coll, filters, range, n),
-    orderBy: (field: string) => {
-      if (field !== "geohash") throw new Error(`fake db: unsupported orderBy ${field}`);
-      return {
-        startAt: (start: string) => ({ endAt: (end: string) => query(coll, filters, { start, end }, limit) }),
-      };
-    },
+  // Comparable form: Timestamps by millis, everything else as is.
+  const cmpVal = (v: unknown) => (v && typeof (v as { toMillis?: unknown }).toMillis === "function" ? (v as { toMillis(): number }).toMillis() : v) as number | string;
+  type Filter = { field: string; op: string; value: unknown };
+  const passes = (doc: Record<string, unknown>, f: Filter) => {
+    const has = f.field in doc;
+    const v = cmpVal(doc[f.field]);
+    const w = cmpVal(f.value);
+    switch (f.op) {
+      case "==": return doc[f.field] === f.value;
+      case ">=": return has && v >= w;
+      case ">": return has && v > w;
+      case "<=": return has && v <= w;
+      case "<": return has && v < w;
+      case "in": return (f.value as unknown[]).includes(doc[f.field]);
+      // Firestore's not-in skips docs without the field.
+      case "not-in": return has && !(f.value as unknown[]).includes(doc[f.field]);
+      default: throw new Error(`fake db: unsupported op ${f.op}`);
+    }
+  };
+  type Order = { field: string; dir: "asc" | "desc" } | null;
+  const query = (coll: string, filters: Filter[], order: Order, range?: { start: string; end: string }, limit?: number): Record<string, unknown> => ({
+    where: (field: string, op: string, value: unknown) => query(coll, [...filters, { field, op, value }], order, range, limit),
+    limit: (n: number) => query(coll, filters, order, range, n),
+    orderBy: (field: string, dir: "asc" | "desc" = "asc") => ({
+      ...query(coll, filters, { field, dir }, range, limit),
+      startAt: (start: string) => ({ endAt: (end: string) => query(coll, filters, { field, dir }, { start, end }, limit) }),
+    }),
     get: async () => {
-      let docs = Object.keys(collections[coll] ?? {})
-        .filter((id) => filters.every(([f, v]) => collections[coll][id][f] === v))
+      let ids = Object.keys(collections[coll] ?? {})
+        .filter((id) => filters.every((f) => passes(collections[coll][id], f)))
         .filter((id) => {
-          if (!range) return true;
-          const gh = collections[coll][id].geohash;
-          return typeof gh === "string" && gh >= range.start && gh <= range.end;
-        })
-        .map((id) => snapOf(coll, id));
+          if (!range || !order) return true;
+          const key = collections[coll][id][order.field];
+          return typeof key === "string" && key >= range.start && key <= range.end;
+        });
+      if (order) {
+        ids = ids.sort((a, b) => {
+          const x = cmpVal(collections[coll][a][order.field]);
+          const y = cmpVal(collections[coll][b][order.field]);
+          const c = x < y ? -1 : x > y ? 1 : 0;
+          return order.dir === "desc" ? -c : c;
+        });
+      }
+      let docs = ids.map((id) => snapOf(coll, id));
       if (limit !== undefined) docs = docs.slice(0, limit);
-      return { docs, size: docs.length };
+      return { docs, size: docs.length, empty: docs.length === 0 };
     },
   });
   const db = {
     collection: (coll: string) => ({
-      ...query(coll, []),
+      ...query(coll, [], null),
       doc: (id: string) => ({ id, path: `${coll}/${id}`, get: async () => snapOf(coll, id) }),
     }),
     getAll: async (...refs: Array<{ path: string }>) => refs.map((r) => {
@@ -7517,6 +7737,76 @@ describe("_streetView", () => {
     await assert.rejects(() => client.lookup(spot), /within 8 s/);
     answer = "ok";
     assert.strictEqual((await client.lookup(spot)).status, "ok", "recovers after failures");
+  });
+});
+
+describe("_imagery (aerial map tiles)", () => {
+  it("builds the session request and the Leaflet tile template", () => {
+    const req = buildCreateSessionRequest("K");
+    assert.strictEqual(req.url, "https://tile.googleapis.com/v1/createSession?key=K");
+    assert.deepStrictEqual(req.body, { mapType: "satellite", language: "en-GB", region: "GB" });
+    assert.strictEqual(tileUrlTemplate("S1", "K"), "https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=S1&key=K");
+  });
+  it("parses a session and refuses an error answer", () => {
+    const s = parseImagerySession({ session: "S1", expiry: "1700000000", tileWidth: 256, imageFormat: "jpeg" });
+    assert.deepStrictEqual(s, { session: "S1", expiresAtMs: 1700000000_000 });
+    assert.throws(
+      () => parseImagerySession({ error: { code: 403, message: "Map Tiles API has not been used in project", status: "PERMISSION_DENIED" } }),
+      (e: unknown) => e instanceof ImageryError && /Map Tiles API/.test(e.message) && /GOOGLE_MAPS_API_KEY/.test(e.message),
+    );
+    assert.throws(() => parseImagerySession({ expiry: "1" }), ImageryError);
+  });
+  it("builds the viewport (attribution) request and reads its copyright", () => {
+    const url = buildViewportUrl("S1", "K", { zoom: 18, north: 51.51, south: 51.5, east: -0.11, west: -0.12 });
+    assert.strictEqual(url, "https://tile.googleapis.com/tile/v1/viewport?session=S1&key=K&zoom=18&north=51.51&south=51.5&east=-0.11&west=-0.12");
+    assert.deepStrictEqual(parseViewport({ copyright: "Imagery ©2026 Airbus, Maxar", maxZoomRects: [] }), { copyright: "Imagery ©2026 Airbus, Maxar" });
+    assert.deepStrictEqual(parseViewport({}), { copyright: "" });
+  });
+  it("reuses a session until shortly before it expires", async () => {
+    let t = 1_000_000;
+    const calls: string[] = [];
+    const client = new ImageryClient("K", async (url, init) => {
+      calls.push(`${init.method} ${url}`);
+      if (url.includes("createSession")) {
+        return { ok: true, status: 200, json: async () => ({ session: `S${calls.length}`, expiry: String(Math.floor((t + 3 * 3600_000) / 1000)) }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ copyright: "Imagery ©Google" }) };
+    }, () => t);
+    const a = await client.tiles();
+    const b = await client.tiles();
+    assert.strictEqual(a.tileUrl, b.tileUrl);
+    assert.strictEqual(calls.filter((c) => c.includes("createSession")).length, 1);
+    assert.ok(calls[0].startsWith("POST "));
+    t += 2.5 * 3600_000; // inside the last hour of the session's life
+    const c = await client.tiles();
+    assert.notStrictEqual(c.tileUrl, a.tileUrl, "a fresh session");
+    const attr = await client.attribution({ zoom: 18, north: 1, south: 0, east: 1, west: 0 });
+    assert.strictEqual(attr.copyright, "Imagery ©Google");
+  });
+  it("reports an unreachable or failing tile service as ImageryError", async () => {
+    const down = new ImageryClient("K", async () => { throw new Error("down"); });
+    await assert.rejects(() => down.tiles(), (e: unknown) => e instanceof ImageryError && /unreachable/.test(e.message));
+    const http = new ImageryClient("K", async () => ({ ok: false, status: 403, json: async () => ({ error: { message: "API key not valid" } }) }));
+    await assert.rejects(() => http.tiles(), (e: unknown) => e instanceof ImageryError && /API key not valid/.test(e.message));
+  });
+  it("validates the attribution viewport from the query string", () => {
+    const q = (o: Record<string, string>) => (k: string) => o[k] ?? null;
+    assert.deepStrictEqual(
+      parseViewportQuery(q({ zoom: "18", north: "51.51", south: "51.5", east: "-0.11", west: "-0.12" })),
+      { zoom: 18, north: 51.51, south: 51.5, east: -0.11, west: -0.12 },
+    );
+    assert.strictEqual(parseViewportQuery(q({ zoom: "18", north: "51.51", south: "51.5", east: "-0.11" })), null, "missing west");
+    assert.strictEqual(parseViewportQuery(q({ zoom: "18.5", north: "1", south: "0", east: "1", west: "0" })), null, "fractional zoom");
+    assert.strictEqual(parseViewportQuery(q({ zoom: "30", north: "1", south: "0", east: "1", west: "0" })), null, "zoom out of range");
+    assert.strictEqual(parseViewportQuery(q({ zoom: "10", north: "95", south: "0", east: "1", west: "0" })), null, "latitude out of range");
+    assert.strictEqual(parseViewportQuery(q({ zoom: "10", north: "0", south: "1", east: "1", west: "0" })), null, "north below south");
+    assert.strictEqual(parseViewportQuery(q({ zoom: "10", north: "1", south: "0", east: "x", west: "0" })), null);
+  });
+  it("an ImageryError reaches the dashboard as a 502", () => {
+    assert.strictEqual(toHttpError(new ImageryError("x")).status, 502);
+  });
+  it("the page CSP lets the aerial tiles load", () => {
+    assert.match(PAGE_CSP, /img-src [^;]*https:\/\/tile\.googleapis\.com/);
   });
 });
 
@@ -7868,6 +8158,11 @@ describe("REJECT_PRESETS", () => {
   });
   it("presets carry no em-dashes (house style for reporter-facing copy)", () => {
     for (const p of REJECT_PRESETS) assert.ok(!p.includes("—"), p);
+  });  it("the duplicate notes are presets that fit each kind of cluster", () => {
+    assert.ok(REJECT_PRESETS.includes(DUPLICATE_REJECT_NOTES.spot));
+    assert.ok(REJECT_PRESETS.includes(DUPLICATE_REJECT_NOTES.box));
+    assert.match(DUPLICATE_REJECT_NOTES.spot, /already on the map/);
+    assert.match(DUPLICATE_REJECT_NOTES.box, /already show this cypher/);
   });
 });
 
@@ -7886,8 +8181,35 @@ import {
   isAllowedPhotoType,
   PAGE_CSP,
 } from "../scripts/review_dashboard/_security";
-import { HttpError, toHttpError, matchRoute, requireId, requireIds, type Route } from "../scripts/review_dashboard/_http";
-import { toSummary, toDetail, pendingOrder, selectHistory, isOsmPending } from "../scripts/review_dashboard/_dto";
+import { HttpError, toHttpError, matchRoute, requireId, requireIds, formatSseEvent, type Route } from "../scripts/review_dashboard/_http";
+import {
+  buildCreateSessionRequest,
+  buildViewportUrl,
+  ImageryClient,
+  ImageryError,
+  parseImagerySession,
+  parseViewport,
+  parseViewportQuery,
+  tileUrlTemplate,
+} from "../_imagery";
+import { loadOpsStatus } from "../_opsStatus";
+import { buildPlayerProfile, searchPlayers } from "../_playerContext";
+import { lookupPostboxes, postboxDetail, runDataHealth } from "../_dataHealth";
+import { ABUSE_THRESHOLDS, toFlagDto } from "../_flagsReview";
+import { CollectionMirror } from "../scripts/review_dashboard/collectionMirror";
+import { ReportsStore, type StoreEvent } from "../scripts/review_dashboard/reportsStore";
+import {
+  toSummary,
+  toDetail,
+  pendingOrder,
+  selectHistory,
+  isOsmPending,
+  formatHistoryCursor,
+  parseHistoryCursor,
+  matchesHistorySearch,
+  queueStats,
+  type HistoryCursor,
+} from "../scripts/review_dashboard/_dto";
 import { parseDashboardArgs, chooseToken, mapsKeyFromEnv } from "../scripts/review_dashboard/main";
 import * as functionsV2 from "firebase-functions";
 
@@ -8049,19 +8371,415 @@ describe("review dashboard _dto", () => {
       rep("j1", { type: "missing_postbox", status: "rejected", reviewedAt: ts(10) }),
     ];
     assert.deepStrictEqual(all.filter((r) => r.data.status === "pending").sort(pendingOrder).map((r) => r.id), ["old", "new"]);
-    const p1 = selectHistory(all, { status: "all", type: "all", beforeMs: null, limit: 2 });
+    const p1 = selectHistory(all, { status: "all", type: "all", before: null, limit: 2 });
     assert.deepStrictEqual(p1.reports.map((r) => r.id), ["a1", "a2"]);
-    assert.strictEqual(p1.nextBefore, 20);
-    const p2 = selectHistory(all, { status: "all", type: "all", beforeMs: p1.nextBefore, limit: 2 });
+    assert.deepStrictEqual(p1.nextBefore, { ms: 20, id: "a2" });
+    const p2 = selectHistory(all, { status: "all", type: "all", before: p1.nextBefore, limit: 2 });
     assert.deepStrictEqual(p2.reports.map((r) => r.id), ["j1"]);
     assert.strictEqual(p2.nextBefore, null);
-    assert.deepStrictEqual(selectHistory(all, { status: "accepted", type: "wrong_cypher", beforeMs: null, limit: 9 }).reports.map((r) => r.id), ["a2"]);
+    assert.deepStrictEqual(selectHistory(all, { status: "accepted", type: "wrong_cypher", before: null, limit: 9 }).reports.map((r) => r.id), ["a2"]);
+  });
+  it("pages history without skipping reports reviewed in the same millisecond", () => {
+    // A batch reject stamps several reports within one millisecond.
+    const all = ["b1", "b2", "b3", "b4", "b5"].map((id) => rep(id, { type: "missing_postbox", status: "rejected", reviewedAt: ts(50) }));
+    const seen: string[] = [];
+    let before: HistoryCursor | null = null;
+    for (let page = 0; page < 5; page++) {
+      const p = selectHistory(all, { status: "all", type: "all", before, limit: 2 });
+      seen.push(...p.reports.map((r) => r.id));
+      before = p.nextBefore;
+      if (before === null) break;
+    }
+    assert.deepStrictEqual(seen, ["b1", "b2", "b3", "b4", "b5"]);
+  });
+  it("round-trips the history cursor through the query string", () => {
+    assert.strictEqual(formatHistoryCursor({ ms: 1700000000123, id: "abc" }), "1700000000123:abc");
+    assert.deepStrictEqual(parseHistoryCursor("1700000000123:abc"), { ms: 1700000000123, id: "abc" });
+    assert.deepStrictEqual(parseHistoryCursor("5:a:b"), { ms: 5, id: "a:b" }, "ids may contain a colon");
+    assert.strictEqual(parseHistoryCursor(null), null);
+    assert.strictEqual(parseHistoryCursor("12"), null, "the old bare-ms cursor is refused, not misread");
+    assert.strictEqual(parseHistoryCursor("x:abc"), null);
+    assert.strictEqual(parseHistoryCursor("5:"), null);
+  });
+  it("history search matches ids, reporter, box and reference, ignoring case and spaces", () => {
+    const r = rep("AbC123", { type: "wrong_cypher", status: "accepted", reporterUid: "uid-77", postboxId: "osm_555", finalReference: "SW1A 1AA", reviewedAt: ts(5) });
+    const names = new Map([["uid-77", "Pat Postie"]]);
+    for (const q of ["abc1", "uid-77", "pat post", "osm_555", "sw1a1aa", "SW1A 1"]) {
+      assert.strictEqual(matchesHistorySearch(r, q, names), true, q);
+    }
+    assert.strictEqual(matchesHistorySearch(r, "nobody", names), false);
+    assert.strictEqual(matchesHistorySearch(r, "   ", names), true, "a blank search matches everything");
+  });
+  it("selectHistory applies the search before paging", () => {
+    const all = [
+      rep("a1", { type: "missing_postbox", status: "rejected", reporterUid: "u1", reviewedAt: ts(30) }),
+      rep("a2", { type: "missing_postbox", status: "rejected", reporterUid: "u2", reviewedAt: ts(20) }),
+      rep("a3", { type: "missing_postbox", status: "rejected", reporterUid: "u1", reviewedAt: ts(10) }),
+    ];
+    const p = selectHistory(all, { status: "all", type: "all", before: null, limit: 1, search: "u1" });
+    assert.deepStrictEqual(p.reports.map((r) => r.id), ["a1"]);
+    const p2 = selectHistory(all, { status: "all", type: "all", before: p.nextBefore, limit: 1, search: "u1" });
+    assert.deepStrictEqual(p2.reports.map((r) => r.id), ["a3"]);
+  });
+  it("queue stats: reviewed today (London) and the oldest wait", () => {
+    const now = Date.UTC(2026, 11, 18, 12);
+    const all = [
+      rep("p1", { type: "missing_postbox", status: "pending", createdAt: ts(Date.UTC(2026, 11, 10)) }),
+      rep("p2", { type: "missing_postbox", status: "pending", createdAt: ts(Date.UTC(2026, 11, 15)) }),
+      rep("t1", { type: "missing_postbox", status: "rejected", reviewedAt: ts(Date.UTC(2026, 11, 18, 0, 30)) }),
+      rep("y1", { type: "missing_postbox", status: "accepted", reviewedAt: ts(Date.UTC(2026, 11, 17, 23, 30)) }),
+    ];
+    assert.deepStrictEqual(queueStats(all, now), { reviewedToday: 1, oldestPendingMs: Date.UTC(2026, 11, 10) });
+    assert.deepStrictEqual(queueStats([], now), { reviewedToday: 0, oldestPendingMs: null });
   });
   it("an accepted report is OSM-pending until uploaded or skipped", () => {
     assert.strictEqual(isOsmPending(rep("a", { status: "accepted" })), true);
     assert.strictEqual(isOsmPending(rep("a", { status: "accepted", osmUploadedAt: ts(1) })), false);
     assert.strictEqual(isOsmPending(rep("a", { status: "accepted", osmSkippedAt: ts(1) })), false);
     assert.strictEqual(isOsmPending(rep("a", { status: "rejected" })), false);
+  });
+});
+
+describe("review dashboard live updates", () => {
+  it("formats a server-sent event", () => {
+    assert.strictEqual(formatSseEvent("reports", { version: 3 }), 'event: reports\ndata: {"version":3}\n\n');
+    assert.strictEqual(formatSseEvent("status", { ready: false }), 'event: status\ndata: {"ready":false}\n\n');
+  });
+
+  /** A reports collection whose listener the test drives by hand. */
+  function fakeReportsDb() {
+    let next: ((snap: unknown) => void) | null = null;
+    let fail: ((e: Error) => void) | null = null;
+    let unsubscribed = 0;
+    const db = {
+      collection: () => ({
+        onSnapshot: (n: (snap: unknown) => void, e: (err: Error) => void) => {
+          next = n;
+          fail = e;
+          return () => { unsubscribed++; };
+        },
+      }),
+    };
+    const doc = (id: string, data: Record<string, unknown>) => ({ id, data: () => data });
+    return {
+      db: db as unknown as import("firebase-admin").firestore.Firestore,
+      first: (docs: Array<{ id: string; data: () => Record<string, unknown> }>) => next?.({ docs, docChanges: () => [] }),
+      change: (type: string, d: { id: string; data: () => Record<string, unknown> }) => next?.({ docs: [], docChanges: () => [{ type, doc: d }] }),
+      fail: (e: Error) => fail?.(e),
+      doc,
+      unsubscribed: () => unsubscribed,
+    };
+  }
+
+  it("tells listeners when the reports change and when the listener goes up or down", async () => {
+    const f = fakeReportsDb();
+    const store = new ReportsStore(f.db);
+    const events: StoreEvent[] = [];
+    store.onChange((e) => events.push(e));
+    const started = store.start();
+    f.first([f.doc("r1", { status: "pending" })]);
+    await started;
+    assert.deepStrictEqual(events, [{ type: "status", ready: true }, { type: "reports" }]);
+    f.change("added", f.doc("r2", { status: "pending" }));
+    assert.deepStrictEqual(events.slice(2), [{ type: "reports" }]);
+    assert.strictEqual(store.all().length, 2);
+    f.fail(new Error("listener dropped"));
+    assert.deepStrictEqual(events.slice(3), [{ type: "status", ready: false }]);
+    store.stop();
+  });
+
+  it("doesn't listen again when stopped during the resubscribe backoff", async () => {
+    let subscriptions = 0;
+    let fail: ((e: Error) => void) | null = null;
+    let next: ((snap: unknown) => void) | null = null;
+    const db = {
+      collection: () => ({
+        onSnapshot: (n: (snap: unknown) => void, e: (err: Error) => void) => {
+          subscriptions++;
+          next = n;
+          fail = e;
+          return () => undefined;
+        },
+      }),
+    } as unknown as import("firebase-admin").firestore.Firestore;
+    const store = new ReportsStore(db, 20);
+    const started = store.start();
+    (next as unknown as (s: unknown) => void)({ docs: [], docChanges: () => [] });
+    await started;
+    (fail as unknown as (e: Error) => void)(new Error("dropped"));
+    store.stop();
+    await new Promise((r) => setTimeout(r, 60));
+    assert.strictEqual(subscriptions, 1);
+  });
+
+  it("stops telling a listener once it unsubscribes", async () => {
+    const f = fakeReportsDb();
+    const store = new ReportsStore(f.db);
+    const events: StoreEvent[] = [];
+    const off = store.onChange((e) => events.push(e));
+    const started = store.start();
+    f.first([]);
+    await started;
+    off();
+    f.change("added", f.doc("r1", { status: "pending" }));
+    assert.strictEqual(events.length, 2, "only the two events before unsubscribing");
+    store.stop();
+  });
+
+  it("a listener that throws doesn't stop the others", async () => {
+    const f = fakeReportsDb();
+    const store = new ReportsStore(f.db);
+    const seen: StoreEvent[] = [];
+    store.onChange(() => { throw new Error("boom"); });
+    store.onChange((e) => seen.push(e));
+    const started = store.start();
+    f.first([]);
+    await started;
+    assert.strictEqual(seen.length, 2);
+    store.stop();
+  });
+});
+
+describe("_opsStatus (review dashboard Status view)", () => {
+  const config = {
+    claimRadiusMeters: 30,
+    pointsOverride: null,
+    offlineClaimsKilled: false,
+    offlineGraceHours: 36,
+    maxOfflineClaimsPerDay: 20,
+    maintenanceMode: false,
+  };
+  const template = (flags: Record<string, string>) => ({
+    parameters: Object.fromEntries(Object.entries(flags).map(([k, v]) => [k, { defaultValue: { value: v } }])),
+  });
+  /** A db with just the docs the status reads. */
+  const docsDb = (docs: Record<string, Record<string, unknown>>) =>
+    ({
+      collection: (c: string) => ({
+        doc: (id: string) => ({
+          get: async () => ({ exists: `${c}/${id}` in docs, data: () => docs[`${c}/${id}`] }),
+        }),
+      }),
+    }) as unknown as import("firebase-admin").firestore.Firestore;
+  const reports = { listenerUp: true, pending: 4, reviewedToday: 2, oldestPendingMs: 123 };
+
+  it("on the recap's opening day: built, flags off, push not yet sent", async () => {
+    const now = Date.UTC(2026, 11, 19, 9);
+    const db = docsDb({
+      "unpacked/2026": { players: 21, totalClaims: 3489, throughDate: "2026-12-18", generatedAt: admin.firestore.Timestamp.fromMillis(now - 3600_000) },
+      "notificationState/unpacked": { sentYears: [2025] },
+    });
+    const s = await loadOpsStatus(db, async () => template({ maintenance_mode: "false", unpacked_enabled: "false", unpacked_notify_enabled: "false" }), config, reports, now);
+    assert.deepStrictEqual(s.unpacked, {
+      year: 2026,
+      availableFrom: "2026-12-19",
+      availableUntil: "2027-01-15",
+      open: true,
+      enabledFlag: false,
+      notifyFlag: false,
+      built: { throughDate: "2026-12-18", generatedAtMs: now - 3600_000, players: 21, totalClaims: 3489 },
+      launchPushSent: false,
+    });
+    assert.deepStrictEqual(s.maintenance, { server: false, client: false });
+    assert.deepStrictEqual(s.reports, reports);
+    assert.strictEqual(s.scoring.claimRadiusMeters, 30);
+    assert.strictEqual(s.scoring.pointsOverrideActive, false);
+    assert.strictEqual(s.scoring.points.find((p) => p.key === "VR")?.points, 7);
+    assert.deepStrictEqual(s.offline, { killed: false, graceHours: 36, maxPerDay: 20 });
+  });
+
+  it("in January it reports last year's recap; mid-year, this year's not-yet-built one", async () => {
+    const jan = await loadOpsStatus(docsDb({ "notificationState/unpacked": { sentYears: [2026] } }), async () => template({ unpacked_enabled: "true" }), config, reports, Date.UTC(2027, 0, 5));
+    assert.strictEqual(jan.unpacked.year, 2026);
+    assert.strictEqual(jan.unpacked.open, true);
+    assert.strictEqual(jan.unpacked.enabledFlag, true);
+    assert.strictEqual(jan.unpacked.launchPushSent, true);
+    assert.strictEqual(jan.unpacked.built, null, "no summary doc");
+    const june = await loadOpsStatus(docsDb({}), async () => template({}), config, reports, Date.UTC(2027, 5, 1));
+    assert.strictEqual(june.unpacked.year, 2027);
+    assert.strictEqual(june.unpacked.open, false);
+  });
+
+  it("reads maintenance from both templates, and survives an unreadable client template", async () => {
+    const s = await loadOpsStatus(docsDb({}), async () => template({ maintenance_mode: "true" }), { ...config, maintenanceMode: true }, reports, Date.UTC(2026, 11, 1));
+    assert.deepStrictEqual(s.maintenance, { server: true, client: true });
+    const broken = await loadOpsStatus(docsDb({}), async () => { throw new Error("denied"); }, config, reports, Date.UTC(2026, 11, 1));
+    assert.strictEqual(broken.clientTemplateError, "denied");
+    assert.strictEqual(broken.maintenance.client, null);
+    assert.strictEqual(broken.unpacked.enabledFlag, null);
+  });
+});
+
+describe("_playerContext (review dashboard Players view)", () => {
+  const T = (ms: number) => admin.firestore.Timestamp.fromMillis(ms);
+  const auth = {
+    getUser: async (uid: string) => {
+      if (uid !== "u1") throw Object.assign(new Error("no user"), { code: "auth/user-not-found" });
+      return { uid, metadata: { creationTime: "Mon, 01 Dec 2025 00:00:00 GMT", lastSignInTime: "Mon, 15 Dec 2026 00:00:00 GMT" }, providerData: [{ providerId: "google.com" }], disabled: false, email: "pat@example.com", phoneNumber: "+440000000000" };
+    },
+  };
+  const fixture = () => makeFakeDb({
+    users: {
+      u1: { displayName: "Pat Postie", friends: ["u2", "u3"], lifetimePoints: 40, uniquePostboxesClaimed: 9, streak: 3 },
+      u2: { displayName: "Patricia" },
+      u3: { displayName: "Sam" },
+    },
+    invites: { "ABCD2345": { uid: "u3", createdAt: T(1) } },
+    claims: {
+      c1: { userid: "u1", timestamp: T(1000), dailyDate: "2026-12-01", points: 7, monarch: "VR", postboxes: "/postbox/osm_9", userLat: 51.5, userLng: -0.12 },
+      c2: { userid: "u1", timestamp: T(3000), dailyDate: "2026-12-03", points: 2, monarch: "EIIR", postboxes: "/postbox/osm_8", offline: true },
+      c3: { userid: "u2", timestamp: T(2000), dailyDate: "2026-12-02", points: 4 },
+    },
+    trustScores: { u1: { score: 80 } },
+    moderationFlags: {},
+  });
+
+  it("finds players by display-name prefix, uid or invite code", async () => {
+    const { db } = fixture();
+    assert.deepStrictEqual((await searchPlayers(db, "Pat")).map((h) => [h.uid, h.matchedBy]), [["u1", "name"], ["u2", "name"]]);
+    assert.deepStrictEqual((await searchPlayers(db, "pat")).map((h) => h.uid), ["u1", "u2"], "a lower-case search also tries a capital");
+    assert.deepStrictEqual(await searchPlayers(db, "u1"), [{ uid: "u1", displayName: "Pat Postie", matchedBy: "uid" }]);
+    assert.deepStrictEqual(await searchPlayers(db, "abcd-2345"), [{ uid: "u3", displayName: "Sam", matchedBy: "invite" }]);
+    assert.deepStrictEqual(await searchPlayers(db, "   "), []);
+    assert.deepStrictEqual(await searchPlayers(db, "nobody"), []);
+  });
+
+  it("builds a profile: account, stats, friends and recent claims, never email or phone", async () => {
+    const { db } = fixture();
+    const p = await buildPlayerProfile(db, auth, "u1", []);
+    assert.strictEqual(p.reporter.displayName, "Pat Postie");
+    assert.strictEqual(p.reporter.trustScore, 80);
+    assert.strictEqual(p.friendsCount, 2);
+    assert.deepStrictEqual(p.claims.map((c) => c.id), ["c2", "c1"], "newest first");
+    assert.deepStrictEqual(p.claims[1], { id: "c1", dailyDate: "2026-12-01", points: 7, monarch: "VR", postboxId: "osm_9", lat: 51.5, lng: -0.12, offline: false });
+    assert.strictEqual(p.claims[0].lat, null, "no position on the claim (or removed by retention)");
+    assert.strictEqual(p.claims[0].offline, true);
+    assert.strictEqual(p.claimsTruncated, false);
+    const json = JSON.stringify(p);
+    assert.ok(!json.includes("pat@example.com") && !json.includes("+440000000000"), "no email or phone");
+  });
+
+  it("a player with no user doc still gets a profile", async () => {
+    const { db } = fixture();
+    const p = await buildPlayerProfile(db, auth, "ghost", []);
+    assert.strictEqual(p.friendsCount, null);
+    assert.strictEqual(p.reporter.account, null);
+    assert.deepStrictEqual(p.claims, []);
+  });
+});
+
+describe("_dataHealth (review dashboard Postboxes view)", () => {
+  const T = (ms: number) => admin.firestore.Timestamp.fromMillis(ms);
+  const fixture = () => makeFakeDb({
+    postbox: {
+      osm_1: boxAt(51.5, -0.12, { monarch: "VR", reference: "SW1A 1AA", county: "Greater London", overpass_id: 1 }),
+      osm_2: boxAt(51.6, -0.12, { monarch: "no", reference: "N1 2" }),
+      osm_3: boxAt(52.0, -1.0, { monarch: "EIIR", removedFromOsm: true, removedFromOsmAt: T(1) }),
+      // ~11 m from osm_1: a box added from a report that OSM now has too.
+      manual_r9: boxAt(51.5001, -0.12, { source: "user_report", reportId: "r9", monarch: "VR" }),
+      manual_r8: boxAt(53.0, -2.0, { source: "user_report", reportId: "r8" }),
+    },
+    claims: {
+      c1: { userid: "u1", postboxes: "/postbox/osm_1", dailyDate: "2026-12-10", points: 7, monarch: "VR" },
+      c2: { userid: "u2", postboxes: "/postbox/osm_1", dailyDate: "2026-12-12", points: 7, monarch: "VR" },
+      c3: { userid: "u1", postboxes: "/postbox/osm_3", dailyDate: "2026-12-15", points: 2, monarch: "EIIR" },
+      c4: { userid: "u1", postboxes: "/postbox/osm_3", dailyDate: "2026-10-01", points: 2, monarch: "EIIR" },
+      c5: { userid: "u3", postboxes: "/postbox/osm_2", dailyDate: "2026-12-01", points: 2, monarch: "no" },
+    },
+  });
+  const now = Date.UTC(2026, 11, 18, 12);
+
+  it("looks a box up by doc id, OSM node id or reference", async () => {
+    const { db } = fixture();
+    assert.deepStrictEqual((await lookupPostboxes(db, "osm_1")).map((b) => b.id), ["osm_1"]);
+    assert.deepStrictEqual((await lookupPostboxes(db, "1")).map((b) => b.id), ["osm_1"], "a bare number is an OSM node id");
+    assert.deepStrictEqual((await lookupPostboxes(db, "sw1a  1aa")).map((b) => b.id), ["osm_1"], "references ignore case and extra spaces");
+    assert.deepStrictEqual((await lookupPostboxes(db, "manual_r9")).map((b) => b.id), ["manual_r9"]);
+    assert.deepStrictEqual(await lookupPostboxes(db, "nothing"), []);
+    const hit = (await lookupPostboxes(db, "osm_1"))[0];
+    assert.deepStrictEqual(hit, { id: "osm_1", monarch: "VR", reference: "SW1A 1AA", county: "Greater London", lat: 51.5, lng: -0.12, removedFromOsm: false, source: null });
+  });
+
+  it("a box's detail counts its claims, newest first", async () => {
+    const { db } = fixture();
+    const d = await postboxDetail(db, "osm_1");
+    assert.ok(d);
+    assert.strictEqual(d.box.overpassId, 1);
+    assert.strictEqual(d.claims.total, 2);
+    assert.deepStrictEqual(d.claims.recent.map((c) => [c.uid, c.dailyDate]), [["u2", "2026-12-12"], ["u1", "2026-12-10"]]);
+    assert.strictEqual(await postboxDetail(db, "missing"), null);
+  });
+
+  it("data health finds unknown cyphers, manual boxes OSM now has, and pruned boxes still being claimed", async () => {
+    const { db } = fixture();
+    const h = await runDataHealth(db, now);
+    assert.deepStrictEqual(h.unknownCypherBoxes.rows.map((b) => [b.id, b.monarch]), [["osm_2", "no"]]);
+    assert.deepStrictEqual(h.unknownCypherClaims, { count: 1, truncated: false, values: { no: 1 } });
+    assert.deepStrictEqual(h.manualNowInOsm.map((m) => [m.manual.id, m.osmId]), [["manual_r9", "osm_1"]]);
+    assert.ok(h.manualNowInOsm[0].distanceM > 5 && h.manualNowInOsm[0].distanceM < 20);
+    assert.deepStrictEqual(h.prunedButClaimed.map((p) => [p.box.id, p.claims, p.lastDailyDate]), [["osm_3", 1, "2026-12-15"]], "only claims in the last 30 days count");
+    assert.strictEqual(h.generatedAtMs, now);
+  });
+});
+
+describe("_flagsReview (review dashboard Flags view)", () => {
+  const T = (ms: number) => admin.firestore.Timestamp.fromMillis(ms);
+
+  it("maps a moderation flag to its wire form, tolerating missing fields", () => {
+    const f = toFlagDto("f1", {
+      uid: "u1", claimId: "c1", reasons: ["impossible_travel", 7], severity: "high", shadow: true,
+      signals: { travelSpeedMPerMin: 2400, clockSkewMs: 0, coordRepeatCount: 1, deviceAccountCount: 1, queuedForMs: 0, batchSpeedCv: 0 },
+      lat: 51.5, lng: -0.12, createdAt: T(5000), reviewed: true, reviewedBy: "a1", action: "warned", reviewNote: "ok",
+    });
+    assert.deepStrictEqual(f, {
+      id: "f1", uid: "u1", claimId: "c1", reasons: ["impossible_travel"], severity: "high", shadow: true,
+      signals: { travelSpeedMPerMin: 2400, clockSkewMs: 0, coordRepeatCount: 1, deviceAccountCount: 1, queuedForMs: 0, batchSpeedCv: 0 },
+      lat: 51.5, lng: -0.12, createdAtMs: 5000, reviewed: true, reviewedBy: "a1", action: "warned", reviewNote: "ok",
+    });
+    const bare = toFlagDto("f2", {});
+    assert.strictEqual(bare.uid, null);
+    assert.deepStrictEqual(bare.reasons, []);
+    assert.strictEqual(bare.signals.travelSpeedMPerMin, null);
+    assert.strictEqual(bare.reviewed, false);
+  });
+
+  it("publishes today's thresholds from _abuseSignals", () => {
+    assert.deepStrictEqual(ABUSE_THRESHOLDS, {
+      travelSpeedMPerMin: SHADOW_TRAVEL_FLAG_M_PER_MIN,
+      clockSkewMs: OUT_OF_WINDOW_MS,
+      coordRepeatCount: CLUSTER_MIN_REPEATS,
+      deviceAccountCount: REPEATED_DEVICE_MIN_ACCOUNTS,
+    });
+  });
+
+  it("mirrors a collection: rebuilds on the first snapshot, applies changes, reports health", async () => {
+    let next: ((snap: unknown) => void) | null = null;
+    let fail: ((e: Error) => void) | null = null;
+    let subscriptions = 0;
+    const db = {
+      collection: () => ({
+        onSnapshot: (n: (snap: unknown) => void, e: (err: Error) => void) => {
+          subscriptions++;
+          next = n;
+          fail = e;
+          return () => undefined;
+        },
+      }),
+    } as unknown as import("firebase-admin").firestore.Firestore;
+    const mirror = new CollectionMirror(db, "moderationFlags", 20);
+    const doc = (id: string, data: Record<string, unknown>) => ({ id, data: () => data });
+    const started = mirror.start();
+    (next as unknown as (s: unknown) => void)({ docs: [doc("f1", { uid: "u1" })], docChanges: () => [] });
+    await started;
+    assert.strictEqual(mirror.ready, true);
+    (next as unknown as (s: unknown) => void)({ docs: [], docChanges: () => [{ type: "added", doc: doc("f2", { uid: "u2" }) }, { type: "removed", doc: doc("f1", {}) }] });
+    assert.deepStrictEqual(mirror.all().map((d) => d.id), ["f2"]);
+    (fail as unknown as (e: Error) => void)(new Error("dropped"));
+    assert.strictEqual(mirror.ready, false);
+    // Stopped during the resubscribe backoff: it must not listen again.
+    mirror.stop();
+    await new Promise((r) => setTimeout(r, 60));
+    assert.strictEqual(subscriptions, 1);
   });
 });
 

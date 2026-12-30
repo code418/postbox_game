@@ -88,14 +88,14 @@
     },
     "unpacked_enabled": {
       "defaultValue": {
-        "value": "false"
+        "value": "true"
       },
       "description": "When true, shows the 'Your Postboxes Unpacked' annual recap to all players from 19 Dec (after the 03:00 build) to 15 Jan. Admins see it regardless, for the soft launch. The launch push reads this key's DEFAULT value only, not conditional values.",
       "valueType": "BOOLEAN"
     },
     "unpacked_notify_enabled": {
       "defaultValue": {
-        "value": "false"
+        "value": "true"
       },
       "description": "When true (with unpacked_enabled also true), unpackedLaunchNotify sends the once-a-year 'recap ready' push at its next 10:00 run (daily, 19-31 Dec). Cloud Functions read this template's DEFAULT value only, not conditional values.",
       "valueType": "BOOLEAN"

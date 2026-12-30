@@ -7,23 +7,24 @@ import { monitorAppCheck } from "./_appCheck";
 import { getTodayLondon } from "./_dateUtils";
 import { DELETED_UID } from "./_accountDeletion";
 import { sendToUser } from "./_notifications";
-import { clientTemplateFlag } from "./_config";
+import { clientTemplateFlag, KEY_UNPACKED_ENABLED, KEY_UNPACKED_NOTIFY_ENABLED } from "./_config";
 import {
   UnpackedAccumulator,
   UnpackedStats,
   PostboxMeta,
   LaunchNotifyState,
   UNPACKED_SNAPSHOT_VERSION,
+  AWARD_NAMESAKE_UID,
   FIRST_UNPACKED_YEAR,
   applyBoxFans,
   applyPercentiles,
+  awardFieldFor,
   boxFans,
   communityHighlights,
   countyCounts,
   dayLeaders,
   decideLaunchNotify,
   finalizeUnpacked,
-  friendAwardsFor,
   friendStreaksFor,
   hasRecapCapableApp,
   launchNotifyBody,
@@ -47,15 +48,9 @@ const CLAIMS_PAGE_SIZE = 5000;
 const GET_ALL_CHUNK = 100;
 const WRITE_BATCH_SIZE = 400;
 
-/** Remote Config key that shows the recap in-app (the app's
- *  `RemoteConfigService.keyUnpackedEnabled`). The push needs it on as well,
- *  so nobody is pinged about a recap they can't open. */
-export const KEY_UNPACKED_ENABLED = "unpacked_enabled";
-
-/** Remote Config key gating the launch push. Separate from
- *  [KEY_UNPACKED_ENABLED] so the recap can be soft-launched (visible in-app)
- *  before anyone is pinged about it. */
-export const KEY_UNPACKED_NOTIFY_ENABLED = "unpacked_notify_enabled";
+// The two Remote Config keys live in _config.ts (the review dashboard reads
+// them without loading these schedulers); re-exported for existing importers.
+export { KEY_UNPACKED_ENABLED, KEY_UNPACKED_NOTIFY_ENABLED } from "./_config";
 
 const NOTIFY_STATE_DOC = "notificationState/unpacked";
 
@@ -206,7 +201,8 @@ export async function buildUnpackedSnapshots(
     const friendsByUid = new Map(users.map((u) => [u.id, u.exists ? u.data()?.friends : undefined]));
     for (const { uid, stats } of chunk) {
       stats.friendStreaks = friendStreaksFor(uid, friendsByUid.get(uid), streakByUid);
-      stats.friendAwards = friendAwardsFor(uid, friendsByUid.get(uid), statsByUid);
+      stats.friendAwards = awardFieldFor(uid, friendsByUid.get(uid), statsByUid);
+      if (uid === AWARD_NAMESAKE_UID) stats.awardField = "everyone";
       const mine = players.get(uid)!.dayTotals;
       const friends = friendsByUid.get(uid);
       const friendDays = Array.isArray(friends)

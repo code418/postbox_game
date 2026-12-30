@@ -2,6 +2,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:postbox_game/analytics_service.dart';
 import 'package:postbox_game/james_messages.dart';
@@ -1173,6 +1174,170 @@ void main() {
       expect(opened, 2);
       expect(dismissed, 2);
       expect(unpackedBannerDoneKey(2026), 'unpacked_banner_done_2026');
+    });
+  });
+
+  group('pre-launch fixes', () {
+    UnpackedCardData card(String id, UnpackedRecap recap) =>
+        buildUnpackedCards(recap).firstWhere((c) => c.id == id);
+    Map<String, dynamic> full(Map<String, dynamic> changes) =>
+        {..._fullSnapshot(), ...changes};
+
+    test('a tie for the best weekday is said as a tie', () {
+      final c = card(
+          'weekday',
+          _fullRecap(
+              stats: full({
+            'weekdayPoints': [0, 0, 2, 2, 0, 2, 0]
+          })));
+      expect(c.headline, 'Wednesdays, Thursdays and Saturdays');
+      expect(unpackedPlainText(c.detail!),
+          '2 points on each, a dead heat for your best day of the week.');
+      expect(c.james, JamesMessages.unpackedWeekdayTie);
+      expect(c.detail, isNot(contains('more than any other day')));
+    });
+
+    test('a single best weekday still leads the card', () {
+      final c = card('weekday', _fullRecap());
+      expect(c.headline, 'Saturdays');
+      expect(c.james, JamesMessages.unpackedWeekday('Saturday'));
+    });
+
+    test('home turf with one box there says "was"', () {
+      final c = card(
+          'county',
+          _fullRecap(
+              stats: full({
+            'uniquePostboxes': 2,
+            'topCounty': {'name': 'South Ayrshire', 'uniquePostboxes': 1},
+            'countiesVisited': 2,
+          })));
+      expect(unpackedPlainText(c.detail!),
+          '1 of your 2 postboxes was here. You hunted in 2 counties.');
+    });
+
+    test('no roll-call card without a single known cypher', () {
+      final ids = buildUnpackedCards(_fullRecap(
+              stats: full({
+        'monarchCounts': {'NONE': 1, 'no': 2}
+      })))
+          .map((c) => c.id);
+      expect(ids, isNot(contains('monarchs')));
+    });
+
+    test('one cypher gets its own line, not "a monarch for every mood"', () {
+      final c = card(
+          'monarchs',
+          _fullRecap(
+              stats: full({
+            'monarchCounts': {'EIIR': 2, 'NONE': 1}
+          })));
+      expect(unpackedPlainText(c.headline), '1 of 9 cyphers');
+      expect(c.james, JamesMessages.unpackedMonarchsOne);
+    });
+
+    testWidgets('an unknown cypher is a plain box, never a bar of its own',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MediaQuery(
+        data: const MediaQueryData(size: Size(360, 780), disableAnimations: true),
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: UnpackedScreen(
+              recap: _fullRecap(
+                  stats: full({
+            'monarchCounts': {'EIIR': 5, 'no': 3, 'NONE': 1}
+          }))),
+        ),
+      ));
+      await tester.pump();
+      for (var i = 0;
+          i < 14 && find.text('YOUR ROYAL ROLL-CALL').evaluate().isEmpty;
+          i++) {
+        await tester.tap(find.bySemanticsLabel('Next card'));
+        await tester.pump();
+      }
+      expect(find.text('YOUR ROYAL ROLL-CALL'), findsOneWidget);
+      expect(find.text('no'), findsNothing);
+      expect(find.text('Plus 4 plain boxes with no cypher.'), findsOneWidget);
+    });
+
+    test('the namesake\'s award is worded for a field of everyone', () {
+      final stats = full({'awardField': 'everyone', 'daysActive': 200});
+      expect(UnpackedStats.fromMap(stats, year: 2026).awardEveryone, isTrue);
+      expect(UnpackedStats.fromMap(_fullSnapshot(), year: 2026).awardEveryone,
+          isFalse);
+      final c = card('award', _fullRecap(stats: stats));
+      expect(c.detail, contains('among the keenest hunters in the game'));
+      expect(c.detail, isNot(contains('you and your friends')));
+      expect(c.james, JamesMessages.unpackedAwardNamesake);
+    });
+
+    test('a namesake who misses gold gets the ordinary line', () {
+      final c = card('award',
+          _fullRecap(stats: full({'awardField': 'everyone', 'daysActive': 1})));
+      expect(c.james, JamesMessages.unpackedAward(2));
+    });
+
+    test('everyone else keeps the friends wording', () {
+      final c = card('award', _fullRecap());
+      expect(c.detail, contains('among you and your friends'));
+    });
+
+    test('the share image drops only availability notes from cypher names',
+        () {
+      expect(cypherBareName('SCOTTISH_CROWN'), 'Scottish Crown');
+      expect(cypherBareName('GR'), 'George (generic)');
+      expect(cypherBareName('EIIR'), 'Elizabeth II');
+    });
+
+    testWidgets('long share-image values shrink instead of being cut off',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: Center(
+          child: UnpackedShareCard(
+            medal: 'Gold',
+            stats: UnpackedStats.fromMap({
+              ..._snapshot(),
+              'rarestFind': {'monarch': 'SCOTTISH_CROWN', 'points': 4},
+              'topCounty': {
+                'name': 'Bath and North East Somerset',
+                'uniquePostboxes': 3,
+              },
+            }, year: 2026),
+          ),
+        ),
+      ));
+      expect(tester.takeException(), isNull);
+      for (final value in ['Scottish Crown', 'Bath and North East Somerset']) {
+        final text = find.text(value);
+        expect(text, findsOneWidget, reason: value);
+        expect(tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
+            isFalse,
+            reason: value);
+        // Nothing drew outside the card.
+        expect(tester.getRect(text).right,
+            lessThanOrEqualTo(tester.getRect(find.byType(UnpackedShareCard)).right),
+            reason: value);
+      }
+      expect(find.textContaining('…'), findsNothing);
+    });
+
+    test('the new lines follow the house rules', () {
+      for (final l in [
+        JamesMessages.unpackedMonarchsOne,
+        JamesMessages.unpackedWeekdayTie,
+        JamesMessages.unpackedAwardNamesake,
+      ]) {
+        expect(l, isNot(contains('—')), reason: l);
+        expect(l, isNot(contains('James')), reason: l);
+      }
     });
   });
 }

@@ -5,6 +5,15 @@
 import type {
   BatchItemResultDto,
   CypherImpactDto,
+  ImageryDto,
+  OpsStatusDto,
+  PlayerHitDto,
+  PostboxDetailDto,
+  PostboxHitDto,
+  DataHealthDto,
+  FlagsResponseDto,
+  PlayerProfileDto,
+  QueueStatsDto,
   OsmBatchDto,
   OsmNearbyDto,
   ReportContextDto,
@@ -46,7 +55,7 @@ export class ApiError extends Error {
   }
 }
 
-async function raw(method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
+async function raw(method: "GET" | "POST", path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -54,8 +63,10 @@ async function raw(method: "GET" | "POST", path: string, body?: unknown): Promis
       headers: { "X-Review-Token": token ?? "", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
       credentials: "same-origin",
+      signal,
     });
-  } catch {
+  } catch (e) {
+    if (signal?.aborted) throw e;
     throw new ApiError(0, "offline", "Can't reach the review server. Is it still running?");
   }
   if (!res.ok) {
@@ -86,24 +97,42 @@ const r = (id: string) => `/api/reports/${encodeURIComponent(id)}`;
 export interface HistoryParams {
   status: "accepted" | "rejected" | "all";
   type: "missing_postbox" | "wrong_cypher" | "all";
-  before: number | null;
+  /** The opaque cursor the previous page returned. */
+  before: string | null;
   limit?: number;
+  /** Free-text search: report id, reporter, postbox or reference. */
+  search?: string;
 }
 
 export const api = {
   session: () => json<SessionDto>("GET", "/api/session"),
-  pending: () => json<{ reports: ReportSummaryDto[] }>("GET", "/api/reports?status=pending"),
+  /** The live-update stream (server-sent events); read its body as text. */
+  events: (signal: AbortSignal) => raw("GET", "/api/events", undefined, signal),
+  pending: () => json<{ reports: ReportSummaryDto[]; stats: QueueStatsDto }>("GET", "/api/reports?status=pending"),
   history: (p: HistoryParams) => {
     const q = new URLSearchParams({ status: p.status, type: p.type, limit: String(p.limit ?? 50) });
-    if (p.before !== null) q.set("before", String(p.before));
-    return json<{ reports: ReportSummaryDto[]; nextBefore: number | null }>("GET", `/api/reports/history?${q}`);
+    if (p.before !== null) q.set("before", p.before);
+    if (p.search && p.search.trim() !== "") q.set("q", p.search.trim());
+    return json<{ reports: ReportSummaryDto[]; nextBefore: string | null }>("GET", `/api/reports/history?${q}`);
   },
   detail: (id: string) => json<ReportDetailDto>("GET", r(id)),
   context: (id: string) => json<ReportContextDto>("GET", `${r(id)}/context`),
   osmNearby: (id: string, radius = 150) => json<OsmNearbyDto>("GET", `${r(id)}/osm-nearby?radius=${radius}`),
   streetView: (id: string) => json<StreetViewDto>("GET", `${r(id)}/streetview`),
+  imagery: () => json<ImageryDto>("GET", "/api/imagery"),
+  status: () => json<OpsStatusDto>("GET", "/api/status"),
+  players: (q: string) => json<{ players: PlayerHitDto[] }>("GET", `/api/players?${new URLSearchParams({ q })}`),
+  player: (uid: string) => json<PlayerProfileDto>("GET", `/api/players/${encodeURIComponent(uid)}`),
+  postboxes: (q: string) => json<{ postboxes: PostboxHitDto[] }>("GET", `/api/postboxes?${new URLSearchParams({ q })}`),
+  postbox: (id: string) => json<PostboxDetailDto>("GET", `/api/postboxes/${encodeURIComponent(id)}`),
+  dataHealth: (refresh = false) => json<DataHealthDto>("GET", `/api/data-health${refresh ? "?refresh=1" : ""}`),
+  flags: () => json<FlagsResponseDto>("GET", "/api/flags"),
+  imageryAttribution: (v: { zoom: number; north: number; south: number; east: number; west: number }) =>
+    json<{ copyright: string }>("GET", `/api/imagery/attribution?${new URLSearchParams(Object.entries(v).map(([k, n]) => [k, String(n)]))}`),
   impact: (id: string, finalMonarch: string) => json<CypherImpactDto>("GET", `${r(id)}/impact?finalMonarch=${encodeURIComponent(finalMonarch)}`),
   review: (id: string, body: ReviewRequestDto) => json<ReviewReportResult>("POST", `${r(id)}/review`, body),
+  /** Puts a rejected report back in the queue. */
+  reopen: (id: string) => json<{ ok: true }>("POST", `${r(id)}/reopen`, {}),
   batchReject: (reportIds: string[], reviewNote: string) =>
     json<{ results: BatchItemResultDto[] }>("POST", "/api/reports/batch-reject", { reportIds, ...(reviewNote ? { reviewNote } : {}) }),
   osmPending: () => json<{ reports: ReportSummaryDto[] }>("GET", "/api/osm/pending"),

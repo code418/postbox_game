@@ -40,6 +40,7 @@ import 'package:postbox_game/app_preferences.dart';
 import 'package:postbox_game/deep_links.dart';
 import 'package:postbox_game/monarch_info.dart';
 import 'package:postbox_game/remote_config_service.dart';
+import 'package:postbox_game/services/google_id_token_channel.dart';
 import 'package:postbox_game/services/home_widget_service.dart';
 import 'package:postbox_game/unpacked/unpacked_stats.dart';
 import 'package:postbox_game/widgets/share_card.dart';
@@ -223,6 +224,37 @@ void main() {
               'MonarchInfo.all (lib/monarch_info.dart). '
               'only-in-importer=${importerSet.difference(clientSet)} '
               'only-in-client=${clientSet.difference(importerSet)}');
+    });
+  });
+
+  group('review dashboard cypher plates stay in sync', () {
+    // admin_dashboard/src/monarchs.ts copies the cypher list for the review
+    // dashboard's picker. Its order binds the number keys 1-9, so it can hold
+    // at most nine cyphers (plain is 0).
+    test('CYPHERS keys == KNOWN_MONARCHS, and fit on keys 1-9', () {
+      final source =
+          File('admin_dashboard/src/monarchs.ts').readAsStringSync();
+      final start = source.indexOf('export const CYPHERS');
+      expect(start, isNonNegative, reason: 'CYPHERS not found in monarchs.ts');
+      final end = source.indexOf('];', start);
+      final keys = RegExp(r'key:\s*"([^"]+)"')
+          .allMatches(source.substring(start, end))
+          .map((m) => m.group(1)!)
+          .toList();
+      final serverSet = _extractArrayLiterals(getPointsTs, 'KNOWN_MONARCHS');
+
+      expect(keys.length, greaterThan(5),
+          reason: 'parsed too few dashboard cyphers — extraction likely broke');
+      expect(keys.toSet().length, keys.length,
+          reason: 'admin_dashboard/src/monarchs.ts lists a cypher twice');
+      expect(keys.toSet(), equals(serverSet),
+          reason: 'admin_dashboard/src/monarchs.ts CYPHERS differs from '
+              'KNOWN_MONARCHS (functions/src/_getPoints.ts). '
+              'only-in-dashboard=${keys.toSet().difference(serverSet)} '
+              'only-in-server=${serverSet.difference(keys.toSet())}');
+      expect(keys.length, lessThanOrEqualTo(9),
+          reason: 'the dashboard binds cyphers to number keys 1-9; a tenth '
+              'needs another way to pick it');
     });
   });
 
@@ -456,6 +488,41 @@ void main() {
         expect(uri.queryParameters['source'], equals(expectedSource),
             reason: '$path should identify itself as source=$expectedSource '
                 'so the entry points stay distinguishable in analytics');
+      });
+    });
+  });
+
+  group('Google ID token channel stays in sync (Dart↔Kotlin)', () {
+    // The watch signs in through this channel. A name that drifts on either
+    // side fails only on the wrist (MissingPluginException), and a renamed
+    // error code turns a cancel into "Sign-in failed".
+    final kt = File('android/app/src/main/kotlin/com/code418/postbox_game/'
+            'GoogleIdTokenChannel.kt')
+        .readAsStringSync();
+    String ktConst(String name) =>
+        RegExp('const val $name = "([^"]+)"').firstMatch(kt)?.group(1) ??
+        '<$name not found>';
+
+    test('channel and method names match', () {
+      expect(ktConst('CHANNEL'), GoogleIdTokenChannel.name);
+      expect(ktConst('METHOD'), GoogleIdTokenChannel.method);
+      expect(ktConst('SIGN_OUT'), GoogleIdTokenChannel.signOutMethod);
+    });
+
+    test('Kotlin sends exactly the error codes Dart handles', () {
+      final body = RegExp(r'fun errorCode\([^)]*\)[^{]*\{([^}]*)\}')
+              .firstMatch(kt)
+              ?.group(1) ??
+          '';
+      final codes = RegExp(r'->\s*"([^"]+)"')
+          .allMatches(body)
+          .map((m) => m.group(1)!)
+          .toSet();
+      expect(codes, {
+        GoogleIdTokenChannel.canceled,
+        GoogleIdTokenChannel.interrupted,
+        GoogleIdTokenChannel.providerConfiguration,
+        'unknown',
       });
     });
   });
@@ -824,14 +891,16 @@ void main() {
     // (written onto each summary doc) and as the app's fallback when a summary
     // lacks the fields. The Remote Config keys are read by the app AND, for
     // the launch push, by functions/src/buildUnpacked.ts from the client
-    // template: a key renamed on one side would leave the push off forever.
+    // template (the key names live in functions/src/_config.ts, so the review
+    // dashboard can read them without loading the schedulers): a key renamed
+    // on one side would leave the push off forever.
     late String unpackedTs;
-    late String buildTs;
+    late String configTs;
     late Map<String, dynamic> templateParams;
 
     setUpAll(() {
       unpackedTs = File('functions/src/_unpacked.ts').readAsStringSync();
-      buildTs = File('functions/src/buildUnpacked.ts').readAsStringSync();
+      configTs = File('functions/src/_config.ts').readAsStringSync();
       templateParams = (jsonDecode(
               File('remoteconfig.template.json').readAsStringSync())
           as Map<String, dynamic>)['parameters'] as Map<String, dynamic>;
@@ -857,9 +926,9 @@ void main() {
     test('the launch push reads the same keys the app and template use', () {
       String tsKey(String name) {
         final v = RegExp('export const $name = "([^"]+)"')
-            .firstMatch(buildTs)
+            .firstMatch(configTs)
             ?.group(1);
-        expect(v, isNotNull, reason: '$name not found in buildUnpacked.ts');
+        expect(v, isNotNull, reason: '$name not found in _config.ts');
         return v!;
       }
 
@@ -957,9 +1026,13 @@ void main() {
           .group(1);
       expect(api['function'], {'functionId': 'postboxInfo', 'region': region});
       expect(rewrites[indexOf('/postbox/**')]['destination'], '/postbox.html');
-      // Both before the Flutter app's catch-all.
-      expect(indexOf('/api/postbox/**'), lessThan(indexOf('**')));
-      expect(indexOf('/postbox/**'), lessThan(indexOf('**')));
+      // Both before the Flutter app's fallback, which matches any path
+      // without a dot.
+      final fallback =
+          rewrites.indexWhere((r) => r['destination'] == '/index.html');
+      expect(fallback, isNonNegative);
+      expect(indexOf('/api/postbox/**'), lessThan(fallback));
+      expect(indexOf('/postbox/**'), lessThan(fallback));
       expect(File('functions/src/index.ts').readAsStringSync(),
           contains('postboxInfo,'));
     });

@@ -16,6 +16,8 @@ interface Props {
   error: string | null;
   noteRef: RefObject<HTMLInputElement | null>;
   referenceRef: RefObject<HTMLInputElement | null>;
+  /** Other pending reports in this one's duplicate cluster. */
+  duplicates?: { ids: ReadonlyArray<string>; kind: "spot" | "box"; checked: boolean; onChange: (v: boolean) => void } | null;
 }
 
 function acceptLabel(r: ReportSummaryDto, d: DecisionState): string {
@@ -24,7 +26,7 @@ function acceptLabel(r: ReportSummaryDto, d: DecisionState): string {
   return `Change cypher to ${cypherName(d.cypher.kind === "key" ? d.cypher.key : null)}`;
 }
 
-export function DecisionPanel({ report, session, decision, onChange, onConfirm, hint, busy, error, noteRef, referenceRef }: Props) {
+export function DecisionPanel({ report, session, decision, onChange, onConfirm, hint, busy, error, noteRef, referenceRef, duplicates = null }: Props) {
   const set = (patch: Partial<DecisionState>) => onChange({ ...decision, ...patch });
   const suggested = report.hasSuggestedMonarch ? defaultCypher(report) : null;
   const noteLen = decision.note.trim().length;
@@ -70,6 +72,16 @@ export function DecisionPanel({ report, session, decision, onChange, onConfirm, 
             />
           </label>
         </>
+      )}
+
+      {decision.mode === "accept" && duplicates && (
+        <label className="check dup-check">
+          <input type="checkbox" checked={duplicates.checked} onChange={(e) => duplicates.onChange(e.target.checked)} disabled={busy} />
+          Also reject {duplicates.ids.length === 1 ? "the other report" : `the ${duplicates.ids.length} other reports`}{" "}
+          {duplicates.kind === "spot" ? "within 30 m of this one" : "on this box"} as duplicates:{" "}
+          {duplicates.ids.map((id, i) => <span key={id}>{i > 0 && ", "}<code>{id}</code></span>)}
+          <span className="muted small"> (after the accept succeeds, with the note "{duplicates.kind === "spot" ? session.duplicateNotes.spot : session.duplicateNotes.box}")</span>
+        </label>
       )}
 
       {decision.mode === "reject" && (

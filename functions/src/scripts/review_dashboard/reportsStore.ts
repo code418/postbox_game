@@ -11,6 +11,10 @@ import type { PostboxDoc } from "../../types";
 
 type LatLng = { lat: number; lng: number };
 
+/** What the store tells listeners: the reports changed, or the Firestore
+ *  listener went up or down (while down, answers come from stale memory). */
+export type StoreEvent = { type: "reports" } | { type: "status"; ready: boolean };
+
 const NAME_TTL_MS = 10 * 60 * 1000;
 const GET_ALL_CHUNK = 100;
 const RESUBSCRIBE_MS = 5_000;
@@ -28,15 +32,46 @@ export class ReportsStore {
   private readonly names = new Map<string, { name: string | null; at: number }>();
   private unsubscribe: (() => void) | null = null;
   private stopped = false;
+  private retryTimer: NodeJS.Timeout | null = null;
+  private readonly listeners = new Set<(e: StoreEvent) => void>();
   ready = false;
 
-  constructor(private readonly db: firestore.Firestore) {}
+  constructor(
+    private readonly db: firestore.Firestore,
+    private readonly resubscribeMs: number = RESUBSCRIBE_MS,
+  ) {}
+
+  /** Calls `fn` on every change; returns the unsubscribe. */
+  onChange(fn: (e: StoreEvent) => void): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  private emit(e: StoreEvent): void {
+    for (const fn of [...this.listeners]) {
+      try {
+        fn(e);
+      } catch (err) {
+        console.error("[review-dashboard] store listener failed:", (err as Error).message);
+      }
+    }
+  }
+
+  private setReady(ready: boolean): void {
+    if (this.ready === ready) return;
+    this.ready = ready;
+    this.emit({ type: "status", ready });
+  }
 
   /** Subscribes and resolves once the first snapshot has landed. */
   start(): Promise<void> {
     return new Promise((resolve, reject) => {
       let first = true;
       const subscribe = () => {
+        this.retryTimer = null;
+        if (this.stopped) return;
         let initial = true;
         this.unsubscribe = this.db.collection("reports").onSnapshot(
           (snap) => {
@@ -52,7 +87,8 @@ export class ReportsStore {
                 else this.docs.set(ch.doc.id, { id: ch.doc.id, data: ch.doc.data() as StoredReport["data"] });
               }
             }
-            this.ready = true;
+            this.setReady(true);
+            this.emit({ type: "reports" });
             if (first) {
               first = false;
               resolve();
@@ -66,8 +102,8 @@ export class ReportsStore {
               return;
             }
             // A listener error is terminal for that listener: resubscribe.
-            this.ready = false;
-            if (!this.stopped) setTimeout(subscribe, RESUBSCRIBE_MS);
+            this.setReady(false);
+            if (!this.stopped) this.retryTimer = setTimeout(subscribe, this.resubscribeMs);
           },
         );
       };
@@ -77,6 +113,9 @@ export class ReportsStore {
 
   stop(): void {
     this.stopped = true;
+    // A pending resubscribe would otherwise listen again after the stop.
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     this.unsubscribe?.();
   }
 
@@ -94,6 +133,7 @@ export class ReportsStore {
     const snap = await this.db.collection("reports").doc(id).get();
     if (snap.exists) this.docs.set(id, { id, data: snap.data() as StoredReport["data"] });
     else this.docs.delete(id);
+    this.emit({ type: "reports" });
     return this.docs.get(id);
   }
 

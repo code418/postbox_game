@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:postbox_game/authentication_bloc/bloc.dart';
 import 'package:postbox_game/user_repository.dart';
 import 'package:postbox_game/theme.dart';
@@ -66,17 +65,10 @@ class _WearLoginScreenState extends State<WearLoginScreen> {
           _ => 'Sign-in failed',
         };
       });
-    } on GoogleSignInException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        // A watch with no Google account can't be fixed by retrying, and the
-        // fix is on the paired phone, so say so rather than "Sign-in failed".
-        _error = isNoGoogleAccountOnDevice(e)
-            ? 'No Google account on this watch'
-            : 'Sign-in failed';
-      });
     } catch (e) {
+      // Including every Google sign-in failure. There is no "no Google
+      // account" message: on a watch without one, Google Sign-In opens Wear's
+      // own add-account screen instead of failing.
       if (!mounted) return;
       setState(() {
         _isLoading = false;

@@ -41,7 +41,7 @@ class UnpackedShareCard extends StatelessWidget {
         ('Longest streak', '${stats.longestStreakDays} days', null),
       if (stats.rarestMonarch != null &&
           stats.rarestMonarch != MonarchInfo.plainKey)
-        ('Rarest find', cypherShortName(stats.rarestMonarch!), null),
+        ('Rarest find', cypherBareName(stats.rarestMonarch!), null),
       if (stats.topCountyName != null)
         ('Top county', countyDisplayName(stats.topCountyName!), null),
       if (medal != null && medalColours.containsKey(medal))
@@ -121,15 +121,22 @@ class UnpackedShareCard extends StatelessWidget {
                                             color: trophy, size: 28),
                                         const SizedBox(width: AppSpacing.xs),
                                       ],
+                                      // A long value ("Bath and North East
+                                      // Somerset") shrinks to fit rather
+                                      // than being cut off with an ellipsis.
                                       Flexible(
-                                        child: Text(
-                                          value,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: GoogleFonts.plusJakartaSans(
-                                            color: trophy ?? Colors.white,
-                                            fontSize: 28,
-                                            fontWeight: FontWeight.w800,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            value,
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: GoogleFonts.plusJakartaSans(
+                                              color: trophy ?? Colors.white,
+                                              fontSize: 28,
+                                              fontWeight: FontWeight.w800,
+                                            ),
                                           ),
                                         ),
                                       ),

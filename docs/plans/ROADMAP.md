@@ -1,13 +1,20 @@
 # Postbox Game — Roadmap
 
 Working backlog, organised by app release. Current version is `pubspec.yaml`'s
-`1.5.3+25`; 1.5.3 is live on the App Store (build 454, since 3 Nov 2026). Each
-release names a **theme** and a **ship gate**; items inside it can be re-ordered
-freely.
+`1.6.2+30` (bumped 28 Nov 2026). App version numbers have run ahead of the
+release numbers below: the v1.6 release shipped as app 1.5.3 (the first App
+Store build, 454, live since 3 Nov 2026), and app 1.6.x carries the annual recap
+and fixes rather than a roadmap release. Each release names a **theme** and a
+**ship gate**; items inside it can be re-ordered freely.
 
-**Last reviewed: 2026-11-09** against `master`, the open PRs and the deployed
-function list. v1.5 and v1.6 are both shipped; the next release is v1.7. Loose
-ends from shipped releases are collected under [Open carry-overs](#open-carry-overs).
+**Last reviewed: 2026-12-30** against `master`, the open PRs, the code and
+production data. v1.2 to v1.6 are shipped; the next release is v1.7. Loose ends
+from shipped releases are collected under [Open carry-overs](#open-carry-overs).
+
+**Re-planned 2026-12-30** around recruiting players, sharing, and keeping the
+ones we have. v1.7 is now about invites and the first week, v1.8 about a weekly
+habit, v1.9 about collecting. Features that need a crowd (live leaderboard,
+Postbox of the Day, A/B tests, regional push topics) moved to the Backlog.
 
 This file replaces the bulk-created draft PRs `#94`–`#112` (closed once this
 lands). Their original bodies are preserved below for diff archaeology.
@@ -16,8 +23,11 @@ lands). Their original bodies are preserved below for diff archaeology.
 [`docs/marketing-plan.md`](../marketing-plan.md). As part of it, the invite loop
 (invite codes + links, two-way friend add, "Added you"), share cards, the in-app
 review prompt, the post-claim notification pre-prompt and growth analytics were
-built ahead of v1.7/v2.0 (see **Done**). The plan recommends the v1.7 order
-weekly recap → Postbox of the Day → friend challenges.
+built ahead of the releases below (see **Done**). v1.7 builds on them.
+
+**Annual recap (Nov–Dec 2026):** "Your Postboxes Unpacked" (#197) merged on
+11 Nov, shipped in app 1.6.1 and opened on 19 Dec. The v1.8 weekly/monthly recap
+should build on its pieces (see that item).
 
 ## Status legend
 
@@ -36,17 +46,40 @@ weekly recap → Postbox of the Day → friend challenges.
 | **v1.4** | Trust & safety (GDPR, anti-cheat) | Done |
 | **v1.5** | Resilience & offline play | Done |
 | **v1.6** | Reach (iOS + Sign in with Apple) | Done |
-| **v1.7** | Engagement & avatars (social loops + Postie avatar) | Next (Queued) |
-| **v1.8** | Collection & content | Deferred |
-| **v1.9** | Localisation | Deferred |
-| **v2.0** | Growth (Analytics + experimentation) | Deferred |
+| **v1.7** | Recruit and activate (invites, first week, Postie avatar) | Next (Queued) |
+| **v1.8** | Weekly habit (recap, Cypher of the Week, challenges) | Queued |
+| **v1.9** | Collection (album, badges, streak rewards) | Deferred |
+| **v2.0** | Tours, maps and languages | Deferred |
 | **Backlog** | Speculative big-rocks | Speculative |
 
 ## Open carry-overs
 
 Loose ends from shipped releases. Each is a decision or a small task rather than
-a feature, so none of them blocks v1.7.
+a feature, so none of them blocks v1.7. The first three were checked on
+2026-12-30, the rest on 2026-12-18.
 
+- **Remote Config server template is missing.** Scoring reads the *server*
+  template, which was never published (Cloud Functions logs still said so on
+  30 Dec), so it always uses the built-in points. Changing `points_by_monarch`
+  in the client template alone would show players a bonus they don't receive.
+  Publish the server template, holding every key `functions/src/_config.ts`
+  reads, before any points event or Cypher of the Week.
+- **Route Mode is hidden from players.** `kill_switch_route_mode` is on for
+  everyone except admins. Decide whether to open it up: walking tours and the
+  Walker badge depend on it.
+- **Unpacked: switch off after 15 January** (from app 1.6.1). The launch is done:
+  the final build ran on 19 Dec (22 players, 3,502 claims) and the push went out
+  that morning. After 15 Jan 2027, set `unpacked_notify_enabled` and
+  `unpacked_enabled` back to false in the client Remote Config template and in
+  `remoteconfig.template.json`, so next December's launch is deliberate. Every
+  year, check Royal Mail's last posting dates against `unpackedCutoff` (18 Dec)
+  and `unpackedLastFirstClass` (21 Dec) in `functions/src/_unpacked.ts`.
+- **Wear sign-in on a real watch** (from app 1.6.x). The watch now signs in
+  through the legacy Google Sign-In API (`75fb665`, 6 Dec), checked on
+  emulators only. Confirm it on a real watch, then watch Crashlytics for the
+  `google_sign_in_wear:*` reasons. Don't merge Dependabot #265
+  (`play-services-auth` 22.0.0) on its own: the app's direct dependency must
+  match the version `google_sign_in_android` resolves.
 - **Abuse Phase 2 enforcement** (from v1.4). `SHADOW_MODE` is still `true` in
   `functions/src/abuse.ts`, long after the two-week observation window ended.
   Pull the `moderationFlags` exports, tune the thresholds, then decide whether
@@ -60,13 +93,17 @@ a feature, so none of them blocks v1.7.
   stops a replayed outbox, so v1.5's offline guarantees don't depend on it.
 - **App Check monitor window never closed** (from v1.5). Only the claim path
   (`startScoring`, `nearbyPostboxes`, `flushOfflineClaims`) enforces. Every
-  other callable still runs log-only `monitorAppCheck`, and the 7-day window is
-  long over. Flip them to `requireAppCheck`, or record why they stay log-only.
+  other callable still runs log-only `monitorAppCheck` (nine modules, which now
+  include the invite and Unpacked callables), and the 7-day window is long over. Flip them to `requireAppCheck`, or record why they stay log-only.
   Not verified: console-side enforcement for Firestore/Storage, and the
   denial-rate alert.
 - **Off-Play `auto` flavour vs Play Integrity** (from v1.5). `startScoring` now
   enforces App Check, and the sideloaded Android Auto build uses
   `AndroidPlayIntegrityProvider`. Confirm the car's claim button still passes.
+  Test a cold car launch too: `ClaimAction.kt` calls `startScoring` through the
+  native Functions SDK and installs no App Check provider of its own, so it has
+  a token only if the Flutter plugin already activated App Check in the same
+  process (not verified at runtime).
 - **iOS analytics default** (from v1.4/v1.6). `ios/Runner/Info.plist` has no
   `FIREBASE_ANALYTICS_COLLECTION_ENABLED` key, the iOS mirror of the Android
   manifest flag. The runtime toggle is persisted by the SDK, so the exposure is
@@ -74,7 +111,7 @@ a feature, so none of them blocks v1.7.
 - **Sign in with Apple follow-ups** (from v1.6):
   - No account-linking policy: nothing in `lib/` handles
     `account-exists-with-different-credential`, which three providers make
-    routine.
+    routine. A clear message is now a v1.7 item.
   - Apple token revocation on deletion is best-effort. Only the native iOS
     flow yields the authorisation code, and revocation needs the provider's
     OAuth code-flow keys in the Firebase console. Confirm those are set.
@@ -101,7 +138,7 @@ a feature, so none of them blocks v1.7.
   Version bumped to `1.2.0+13`.
 
 > **Postie avatar (PR #113)** was bundled here originally but has been
-> moved down to **v1.7** (Engagement & avatars). PR #113 is non-draft and
+> moved down to **v1.7**. PR #113 is non-draft and
 > ready, but will sit waiting through v1.3 to v1.6. **Risk**: long-lived
 > branch accumulates merge conflicts (especially against `leaderboard_screen.dart`, `friends_screen.dart`, `user_profile_page.dart`,
 > `startScoring.ts`, `_leaderboardUtils.ts`). Mitigation: rebase #113
@@ -782,127 +819,157 @@ callables, so until this is wired the iOS build cannot successfully call `startS
 
 ---
 
-## v1.7 — Engagement & avatars  (Next — Queued)
+## v1.7 — Recruit and activate  (Next — Queued)
 
-> **Status (2026-11-09)**: the next release; nothing in it has started on
-> `master`. Two related PRs are open: **#113** (Postie avatars, below, still
-> unmerged and due a rebase) and the draft **#197** (a December annual recap,
-> see the recap item). The marketing plan's order for the rest is weekly
-> recap → Postbox of the Day → friend challenges. Share cards
-> (`lib/widgets/share_card.dart`) already exist, so the recap's share button
-> can reuse them instead of building a new PNG renderer.
+> **Status (2026-12-30)**: re-planned to put recruitment first. **#113** (Postie
+> avatars) was rebased and reviewed on 30 Dec and is still unmerged; **#249**
+> (postbox links) is a draft; nothing else has started. January is the biggest
+> recruitment window in the marketing plan, so ship this in small app releases,
+> starting with the invite prompt and notification taps, rather than waiting for
+> all of it.
 
-**Theme**: build the daily-return loop and the friend-pressure loop on top of the now-stable v1.4 platform and the widened v1.6 audience — and ship the visible-identity work (Postie avatars) so users have something to flex with on the new live leaderboards.
-**Ship gate**: DAU / WAU lift measurable in Analytics; POTD claim rate ≥ 30 % of DAU; weekly recap engaged-with by ≥ 25 % of recipients; avatar coverage > 50 % of WAU within two weeks of release.
+**Theme**: give every player an easy moment to bring someone in, and get the people who arrive through their first week.
+
+**Why now** (production data, 30 Dec 2026):
+
+- 22 players have ever claimed; 10 claimed in December. One of them earned about 44 % of December's points.
+- 8 of the 22 stopped at six boxes or fewer, and none of those 8 claimed in December.
+- One referral has been recorded since the invite loop shipped in October.
+
+**Ship gate**: eight weeks after release: 20 weekly claimers; 10 new accounts from accepted invites; half of new players making a third claim within 7 days. These are starting guesses, as counts because percentages of daily users mean little at this size. All three can be read from Firestore (`claims`, `referrals`), so analytics opt-outs don't skew them. Count one scan as one claim, since a single scan can take several boxes.
+
+### Invite prompt at good moments  (new)
+
+The invite link is only offered on the Friends tab. Offer "Invite a friend" on the claim success sheet after a rare find or a streak milestone, and on the v1.8 recap once it exists.
+
+- Sends the player's own invite link through the share sheet (`buildInviteMessage`), so accepting adds both as friends.
+- **Keep it separate from the share card.** The card is public, so it carries the generic `/get` link; the invite is a private message to someone the player knows.
+- Put it inline on the sheet, not in a dialog: `_afterClaimProfile` already allows at most one dialog per claim (notifications, then rating).
+- Log it as `share` with content type `invite` and a source, so the Friends tab and the claim sheet can be told apart.
+
+### First-week nudges  (new)
+
+- After the first claim, the guide says what to do next: the next cypher to look for, and that tomorrow starts a streak.
+- One push on day 2 and one on day 5 for new players who haven't claimed again, then stop. Give them a switch in Settings, and never send one on the same day as the streak reminder.
+- Pushes only reach players who allowed notifications, which the app asks after a first claim. Someone who signs up and never claims can only be helped in the app: a first-scan nudge after sign-in.
+
+### Notification taps open the right screen  (new)
+
+Nothing in `lib/` handles a tapped notification, so every push opens the default tab. Send a destination with each push and route it: friend and overtake pushes to Friends or the leaderboard, streak and first-week pushes to Claim, a challenge to that challenge. Cover a cold start as well as a backgrounded app, and hold the destination until sign-in, as invite links do.
+
+### Invite codes that survive install  (new)
+
+The invite page already puts the code in the Play Store link's `referrer`; the Android app never reads it. Read it once on first launch, so a new player gets the "Add as a friend?" prompt without tapping the link again. Feed it into the existing `PendingInviteStore`. iPhone has no equivalent: there the player taps the link again or types the code.
+
+### Postbox links  (#249)
+
+> Brought up to date with master on 30 Dec. Still a draft until it has been tested on devices.
+
+A public page per postbox, links into the claim flow, and an opt-in QR code on share cards. It gives people without the app something worth opening. Constraints and deploy order are under [Open drafts](#open-drafts-and-exploration-no-release-commitment). Test end to end on a real Android phone and iPhone first.
+
+### Clear message for an existing email  (from v1.6)
+
+Signing in with a second provider on an email that already has an account fails with `account-exists-with-different-credential`, which nothing handles. Say plainly that the email already uses another sign-in method and ask the player to use that one. Automatic linking can wait.
+
+### Basic funnel  (part of #95)
+
+Check that the existing events show, in the Firebase console: install → `sign_up` → `first_claim` → third claim, plus `invite_link_opened` → `invite_accepted`. The third claim needs a new event. No BigQuery.
 
 ### Postie avatar creator + surface across app  (was #113, originally v1.2)
 
-Moved here after v1.4 Trust & safety, v1.5 offline play and v1.6 Reach. PR #113 is non-draft and
-fully tested (`flutter analyze` clean, 98 + 227 tests passing); blocked only on
-manual QA + deploy. Avatars surface naturally on the v1.7 engagement surfaces (live
-leaderboards, friend cards, profile headers), so bundling them is the
-right pairing.
+Ready to merge once the pre-merge list below is done. A face on the leaderboards
+and friend cards gives a new player something of their own from day one.
+Finish redrawing the parts before the app release: changing one later changes the
+face of every player who picked it.
 
 - Settings → **Your postie** lets players build a Postman James-style avatar from swappable parts (skin, head, hair, eyes, nose, facial hair, hat, glasses, background).
 - Saved config persists to `users/{uid}.avatar` and renders on friends list, both leaderboard tabs, user profile header, settings header. Falls back to initials when no avatar is set.
 - Cloud Functions (`startScoring`, `updateDisplayName`, `newDayScoreboard`) embed the avatar map into leaderboard entries so the global tab renders avatars without an N+1 user-doc read.
-- Firestore rules extended to permit a user to write only their own `avatar` map (size-capped at 20 keys).
+- Firestore rules let a user write only their own `avatar` map, with known slot keys and short part ids.
+- Each part is its own SVG in `assets/avatar/`, an AI-made template to be redrawn by hand (see the README there).
 
 Pre-merge:
 
-1. Rebase #113 onto `master` (it has been sitting through v1.3 to v1.6 — expect conflicts in `leaderboard_screen.dart`, `friends_screen.dart`, `user_profile_page.dart`, `_leaderboardUtils.ts`, `startScoring.ts`).
+1. (Done 30 Dec 2026) Rebase #113 onto `master` and fix the review findings.
 2. Run the manual checklist: Settings → Your postie → cycle parts → Save → confirm avatar shows in Friends list, both Leaderboard tabs, Profile header. Re-open creator → confirm saved state loads. Claim a postbox → confirm new leaderboard entry carries the avatar.
 3. `firebase deploy --only firestore:rules,functions`.
 4. Merge.
 
 Long-tail follow-ups (do as separate PRs after avatars land):
 
-- Avatar unlock tiles tied to v1.8 streak rewards (e.g. a "Centurion" hat at 100-day streaks).
-- Avatar appears in v2.0 BigQuery export as a cohort dimension (no PII — just style choices).
+- Avatar unlock tiles tied to v1.9 streak rewards (e.g. a "Centurion" hat at 100-day streaks).
+- Avatar appears in the BigQuery export (Backlog) as a cohort dimension (no PII — just style choices).
 
-### Live leaderboard with overtake animations  (was #104)
+---
 
-Replace the `FutureBuilder` fetch of `leaderboards/{period}/entries` with `collectionSnapshots()`. Wrap in `AnimatedList` keyed by `uid`; diff orderings drive insert/remove/move. Reuse `flutter_animate` (landed in v1.2) for a ~1.2 s gold highlight flash on rank change.
+## v1.8 — Weekly habit  (Queued)
 
-Keep top-50 limit to cap listener cost. Provide a `MediaQuery.disableAnimations` short-circuit on slow devices. No backend changes — `startScoring` already writes deltas. Flag: `feature_live_leaderboard` in Remote Config.
+**Theme**: a reason to come back each week, with something to share or a friend to bring each time.
 
-### Postbox of the Day  (was #106)
-
-Daily-rotating "POTD" worth 2× points. Morning push with a rough region hint; in-app banner above the nav bar when active and unclaimed.
-
-Data: `postboxOfTheDay/{YYYY-MM-DD}` = `{postboxId, monarch, regionOutcode, announcedAt, expiresAt}` and an atomic `postboxOfTheDay/current` pointer. Claims get an optional `bonusReason: "potd"` tag.
-
-Selection: scheduled function at 06:00 London. Weighted-random favouring rarer monarchs, excluding last-30-day picks (`postboxOfTheDay/history`), requiring at least one historical claim (avoid dead locations). Weight penalty for low-density regions.
-
-Push: topic `potd` (or `rare_finds`), no exact coordinates. `startScoring` checks `postboxOfTheDay/current.postboxId` and applies 2× multiplier; logs `bonusReason: "potd"` and emits `potd_claimed` Analytics event.
-
-Soft-launch: enable without 2× multiplier for a week to validate selection + notification; turn on the multiplier in week 2.
+**Ship gate**: weekly claimers still growing eight weeks after release; at least 5 players claim the bonus cypher in a typical week; at least 5 challenges finished, one of them with a player who joined through it. Reset the numbers when v1.7's results are in.
 
 ### Weekly and monthly recap  (was #111)
 
-Sunday 18:00 London scheduled function. For each user with ≥1 claim that week: aggregate claims, compute rank delta vs. previous week, pick a James line keyed by the most interesting stat ("A record week, squire!"). Mirror monthly on the 1st.
+Sunday 18:00 London scheduled function. For each user with ≥1 claim that week (see below for the rest): aggregate claims, compute rank delta vs. previous week, pick a James line keyed by the most interesting stat ("A record week, squire!"). Mirror monthly on the 1st.
 
 Data: `recaps/{uid}/periods/{YYYY-WW}` and `recaps/{uid}/periods/{YYYY-MM}` = `{claims, uniquePostboxes, rarestMonarch, topFriend, rankDelta, generatedAt}`. Idempotent — skip if recap doc already exists.
 
-> **Related draft: PR #197**, "Your Postboxes Unpacked", is an annual December
-> recap of story cards narrated by James. It ships dark behind two Remote Config
-> flags. If it merges first, build the weekly/monthly recap on its card and
-> aggregation pieces rather than alongside them.
+> **Build on #197**, "Your Postboxes Unpacked" (merged 11 Nov, app 1.6.1): the
+> annual recap's story cards (`lib/unpacked/`), its share image
+> (`unpacked_share_card.dart`) and the one-pass `UnpackedAccumulator` in
+> `functions/src/_unpacked.ts`. Reuse them rather than building alongside. Keep
+> its rule that stats come from the stored claim points, never re-scored, so a
+> recap always agrees with the leaderboards.
 
-Client: `lib/recap_screen.dart` full-bleed scroll narrated by James. Share button uses `share_plus` to render a PNG card. Badge dot on home tab for unread recaps. Batch writes in chunks of 400. Backfill-safe — on first run, only generate the current week forward.
+**Players who claimed nothing that week** get a short version instead of silence: what their friends found and which cypher scores a bonus next week. These are the players most in need of a reason to come back. Stop after two quiet weeks in a row, so it never becomes nagging.
 
-### Friend challenges (head-to-head)  (was #101)
+Client: `lib/recap_screen.dart` full-bleed scroll narrated by James. The share button reuses the existing share cards, with the generic `/get` link. Badge dot on home tab for unread recaps. Batch writes in chunks of 400. Backfill-safe — on first run, only generate the current week forward.
 
-Users challenge friends to short-term contests ("First to 5 EVIIR boxes this week"). Winner gets a cosmetic badge. No real-world wagering.
+### Cypher of the Week  (new, replaces Postbox of the Day)
+
+One cypher scores a bonus all week, announced on Monday with an opt-in push and a banner. Players anywhere in the UK can take part, which one chosen box can't offer.
+
+- Favour cyphers most players can find: not `EVIIIR` (143 mapped boxes) as a regular pick. Save the rare ones for events such as "Coronation week".
+- Store the bonus apart from the base points on each claim (`bonusReason`). An accepted cypher correction re-scores claims at the current points, so a bonus folded into `points` would be lost or misapplied.
+- The app and the server must agree on the week's cypher. **Blocked on the Remote Config server template** (see [Open carry-overs](#open-carry-overs)) if it is driven from there.
+
+### Friend challenges  (was #101)
+
+Players challenge friends to short contests ("First to 5 EVIIR boxes this week"). Winner gets a cosmetic badge. No real-world wagering.
 
 Data: `challenges/{id}` with `{fromUid, toUid, type, target, goalValue, startAt, endAt, status, fromProgress, toProgress, winnerUid?, createdAt}`. Append-only `challenges/{id}/events/{eventId}` for audit. Badge appended to `users/{uid}.badges[]`.
 
-Types: `first_to_n_rare`, `most_claims`, `longest_streak`.
+Types: `first_to_n_rare`, `most_claims`, `longest_streak`, and a cooperative `together` ("20 boxes between us this week"). One player earns about 44 % of December's points, so a head-to-head against them is no contest; the cooperative type gives everyone else a reason to play.
+
+**Challenge someone who hasn't joined yet.** A challenge can go out as an invite link. Accepting the invite adds the friend and starts the challenge, so every challenge can also recruit. Carry it on the invite code (see "Growth" in `CLAUDE.md`), never a UID.
 
 Callables: `createChallenge` (validates friendship, window ≤ 7 days), `acceptChallenge`, `declineChallenge`, `cancelChallenge` (pre-acceptance only).
 
 Progress: Firestore trigger `onClaimCreated` updates active challenges. FCM on invite/accept/overtake/completion using existing `_notifications.ts`. Cap concurrent active challenges per user at 3.
 
+### Block / mute  (new)
+
+Players can remove a friend and ignore an "Added you" suggestion, but can't stop
+someone re-adding or challenging them. Ship this with friend challenges, not after.
+
+- A blocked list of UIDs. Don't put it on `users/{uid}`, which every signed-in player can read: keep it in an owner-only document.
+- If a player is on the caller's blocked list, they can't appear in friends queries (server-side filter in `friends_screen.dart`) and can't initiate a challenge.
+- "Block" action in the friend-card overflow menu and on `user_profile_page.dart`.
+- "Blocked users" list in Settings to unblock.
+
+The server must honour the block in `acceptInvite`, `createChallenge` and friend pushes (and in the activity feed, if that Backlog item is ever built).
+
 ---
 
-## v1.8 — Collection & content  (Deferred)
+## v1.9 — Collection  (Deferred)
 
-**Theme**: turn the claim loop into a collection loop. Most users today see a
+**Theme**: turn the claim loop into a collection loop. Most players today see a
 points number; few have a sense of *which* cyphers they've seen or what's
-left to discover. The data is all there — the surface isn't.
+left to discover. The data is all there; the surface isn't.
 
 **Ship gate**: a player who's claimed at least three different cyphers can
-see their progress as a visible 9-tile "collection" on the home tab;
-≥ 20 % of WAU open the encyclopedia / collection screen in the first week.
-
-### Achievements & badges system  (new)
-
-Persistent rewards across claims to give long-term play a shape beyond the
-daily leaderboard. CLAUDE.md already lists "achievements/badges" as a
-suggested engagement feature; concrete proposal:
-
-Initial badges (~12):
-
-- **First steps** — first claim; first 10; first 50; first 500.
-- **Collector** — claim ≥ 1 of each of 5 / 7 / 9 cyphers.
-- **Rare bird** — claim an `EVIIIR` or `CIIIR`.
-- **Counties** — claim in 5 / 25 / 50 distinct counties (already tracked via `users/{uid}/countyStats/{slug}`).
-- **Streak keeper** — 7-day, 30-day, 100-day, 365-day streaks (`streak_service.dart` already exists).
-- **Walker** — total accumulated distance through Route Mode ≥ 10 km / 50 km / 100 km.
-
-Data:
-
-- `users/{uid}.badges[]` (array of `{id, awardedAt}`).
-- `users/{uid}/badgeProgress/{badgeId}` — server-side progress counters for badges that aren't single-event awards.
-- `badgeDefinitions/{id}` — server-readable definitions, loadable from Remote Config so new badges ship without a client release.
-
-Implementation:
-
-- New `functions/src/_badges.ts` pure helpers (`evaluateBadgesForClaim(prevStats, newClaim)` returning a list of newly-earned badge ids). Reuse the `_recomputeScores.ts` re-aggregation pattern so badges survive cypher corrections.
-- `startScoring` calls the evaluator; new badges trigger a James line via the existing FCM social-notification path and an in-app toast on next foreground.
-- New `lib/badges_screen.dart` + a compact "trophy shelf" widget on `user_profile_page.dart`.
-
-Risk: badge inflation — keep the initial set small (~12), tune via Remote Config before adding more.
+see their progress as a visible 9-tile "collection" on the home tab; at least
+half of the week's claimers open it in the first month.
 
 ### Postbox encyclopedia / collection album  (new)
 
@@ -925,6 +992,38 @@ New surface:
 
 Implementation hint: reuse `_FuzzyCompassPainter` to draw a per-cypher "this is where you've found these" mini-map (without exact coords — sectors only, same privacy rule as Nearby).
 
+Unlocking a new cypher is a natural share moment: offer the existing share card there.
+
+### Achievements & badges system  (new)
+
+Persistent rewards across claims to give long-term play a shape beyond the
+daily leaderboard. CLAUDE.md already lists "achievements/badges" as a
+suggested engagement feature; concrete proposal:
+
+Initial badges (~12):
+
+- **First steps** — first claim; first 10; first 50; first 500.
+- **Collector** — claim ≥ 1 of each of 5 / 7 / 9 cyphers.
+- **Rare bird** — claim an `EVIIIR` or `CIIIR`.
+- **Counties** — claim in 5 / 25 / 50 distinct counties (already tracked via `users/{uid}/countyStats/{slug}`).
+- **Streak keeper** — 7-day, 30-day, 100-day, 365-day streaks (`streak_service.dart` already exists).
+- **Walker** — total accumulated distance through Route Mode ≥ 10 km / 50 km / 100 km. Only once Route Mode is switched on for players (see [Open carry-overs](#open-carry-overs)).
+- **Recruiter** — a friend you invited makes a claim. Cosmetic only: never points, which would reward fake accounts. Needs a yes on the marketing plan's open decision 3.
+
+Data:
+
+- `users/{uid}.badges[]` (array of `{id, awardedAt}`).
+- `users/{uid}/badgeProgress/{badgeId}` — server-side progress counters for badges that aren't single-event awards.
+- `badgeDefinitions/{id}` — server-readable definitions, loadable from Remote Config so new badges ship without a client release.
+
+Implementation:
+
+- New `functions/src/_badges.ts` pure helpers (`evaluateBadgesForClaim(prevStats, newClaim)` returning a list of newly-earned badge ids). Reuse the `_recomputeScores.ts` re-aggregation pattern so badges survive cypher corrections.
+- `startScoring` calls the evaluator; new badges trigger a James line via the existing FCM social-notification path and an in-app toast on next foreground.
+- New `lib/badges_screen.dart` + a compact "trophy shelf" widget on `user_profile_page.dart`.
+
+Risk: badge inflation — keep the initial set small (~12), tune via Remote Config before adding more.
+
 ### Streak rewards  (new)
 
 `streak_service.dart` + `_streakUtils.ts` already track daily streaks; nothing
@@ -939,6 +1038,14 @@ Implementation: backend-only. `_streakUtils.computeNewStreak` already returns
 the new streak; pipe through a `_streakRewards.ts` pure helper that returns
 `{ bonusPoints, unlocks }` and let `startScoring` apply both. Avatar unlocks
 write to `users/{uid}.avatarUnlocks` (set), read by the avatar creator.
+
+---
+
+## v2.0 — Tours, maps and languages  (Deferred)
+
+**Theme**: more to do and more languages, once there are enough players to use them.
+
+**Ship gate**: at least one curated tour completed by 10 players; for localisation, at least one non-English locale ships and is selectable in Settings, with no hardcoded user-facing strings left in `lib/` per the CI lint below.
 
 ### Pre-built heritage walking tours  (new)
 
@@ -961,6 +1068,8 @@ Client:
 
 Rollout: ship with 3 curated tours covering a small, dense, walkable city (Bath / Cambridge / York). Soft-launch behind `feature_tours_enabled` Remote Config.
 
+Blocked on Route Mode being switched on for players (see [Open carry-overs](#open-carry-overs)).
+
 ### Map filters and postbox detail-on-tap  (new)
 
 The map (`lib/widgets/postbox_map.dart` / `lib/county_heatmap.dart`) currently
@@ -971,14 +1080,6 @@ shows POI icons but tapping doesn't open a meaningful detail. Add:
 - **Personal pin colour**: a small dot overlay on POI icons for "you've claimed this one", reusing the user's `mapColor` setting.
 
 No backend changes — `nearbyPostboxes` already returns enough metadata for the bottom sheet (modulo the "last-claimed date" which is a small `claims` aggregation per box; cache in a `postboxStats/{id}` doc, refreshed by a Firestore-triggered function on claim writes to avoid scan-time cost).
-
----
-
-## v1.9 — Localisation  (Deferred)
-
-**Theme**: the last piece of the original "Reach" release. iOS widened the platform in v1.6; this widens the language.
-
-**Ship gate**: at least one non-English locale ships and is selectable in Settings; no hardcoded user-facing strings remain in `lib/` per the CI lint below.
 
 ### Localisation infrastructure  (new)
 
@@ -1008,47 +1109,6 @@ Steps (the `flutter-setup-localization` skill summarises this):
 Risk: every future PR must add ARB entries; enforce via a CI lint that fails on hardcoded user-facing strings (`flutter_lints` doesn't catch this by default — write a small `analyzer_plugin` or grep step).
 
 Backlog idea (depends on this): regionally-flavoured James — a Welsh James for `cy`, a Scottish James for `gd`, a "wee blether" Scots James for `sco`, an Irish James for `ga` — complete with the existing voice-line plan (Backlog).
-
----
-
-## v2.0 — Growth (Analytics + experimentation)  (Deferred)
-
-**Theme**: switch from anecdote-driven to data-driven product decisions.
-**Ship gate**: BigQuery export populating daily; at least one A/B experiment ramped to 100 % with a measured winner; topic broadcasts capped + opt-in.
-
-### Custom Analytics events and BigQuery export  (was #95)
-
-> **Partly started**: `lib/analytics_service.dart` exists, and the growth work
-> already logs `share`, `invite_link_opened`, `invite_accepted`,
-> `tutorial_complete`, `first_claim`, `sign_up`, `notification_preprompt` and
-> `review_prompt_requested`. The claim/funnel events below and the BigQuery
-> export are not done.
-
-Instrument key actions + enable Firebase Analytics → BigQuery daily export so cohort/funnel/retention analysis runs in SQL.
-
-Initial events: `claim_success` (monarch, region outcode, points, isFirstOfDay), `claim_failed_quiz`, `nearby_viewed`, `compass_viewed`, `friend_added`, `leaderboard_viewed`, `james_line_shown`, `streak_broken`, `signup_complete`.
-
-Typed wrapper `lib/services/analytics_service.dart`. Strict param validation. Privacy: no PII, no exact coordinates (use outcode); opt-out toggle in settings.
-
-BigQuery: enable linked dataset in console. Add `views/` directory with SQL for common slices (DAU, funnel, claim density by region); document each view in `docs/analytics/`. Ship event wrapper first, enable BigQuery export when there's at least one view ready.
-
-### A/B testing onboarding and UX experiments  (was #94)
-
-Firebase A/B Testing on top of Remote Config conditions (depends on the v1.4 Remote Config work and the v2.0 Analytics work landing first).
-
-Candidate experiments: onboarding length (current James intro vs 2-screen condensed; metric `sign_up_complete`), compass granularity (8 vs 4 sectors; metric `claim_success`), empty-state CTA copy (metric `nearby_retry`).
-
-Params as string Remote Config entries (`exp_onboarding_variant`, `exp_compass_sectors`, `exp_empty_copy`) with defaults; client reads active variant and logs `experiment_exposure` for slicing.
-
-Risk: small DAU → long test duration. Pre-register minimum sample size; avoid overlapping experiments on the same surface.
-
-### FCM topics per region and monarch-era  (was #100)
-
-Topic taxonomy: `region_{outcode}`, `monarch_{code}`, `rare_finds`.
-
-On login, subscribe to `monarch_*` for opted-in monarchs (default: all rare tiers) and `rare_finds`. On "use my location" grant, subscribe to `region_{outcode}` and store the outcode locally; on change, unsubscribe old, subscribe new.
-
-New `onRareClaim` Firestore trigger sends to `rare_finds` / `monarch_{code}` / `region_{outcode}` when monarch is rare. Rate-limit per topic to max 3 messages per 24 h using `notificationRateLimits/{topic}` counter doc. Settings: "Rare find alerts" and "Claims in my area" toggles mirrored to `users/{uid}/notificationPrefs`. Quiet hours 22:00–08:00 local.
 
 ---
 
@@ -1154,19 +1214,6 @@ Client:
 
 Engagement risk: feeds drive comparison and can demoralise. Keep it private to friends and never show "ranks improved by X" — only "claimed Y".
 
-### Block / mute  (new)
-
-Today the friend system is bilateral (add by UID) with no way to drop a
-friend or block someone from re-adding you. Small but important once the
-activity feed or challenges land.
-
-- `users/{uid}.blocked[]` (array of UIDs).
-- Firestore rules enforce: if `target.uid` is in `request.auth.uid`'s `blocked`, they can't appear in friends queries (server-side filter in `friends_screen.dart`) and can't initiate a challenge.
-- "Block" action in the friend-card overflow menu and on `user_profile_page.dart`.
-- "Blocked users" list in Settings to unblock.
-
-No backend changes beyond rule updates and a small fan-out adjustment so the activity feed (above) honours the block.
-
 ### Additional sign-in providers — Microsoft, Facebook  (new)
 
 Split out of the v1.6 Sign in with Apple work so that neither can block the iOS
@@ -1194,9 +1241,77 @@ Prerequisite for both: the account-linking policy and the provider-agnostic
 `deleteAccount()` / `signOut()` refactor from the v1.6 Apple item. With those
 done, each additional provider is mostly configuration.
 
+### Live leaderboard with overtake animations  (was #104)
+
+> Moved from v1.7 on 30 Dec 2026: the weekly board had three rows that day, so there
+> are few overtakes to animate. Revisit when it regularly has 20.
+
+Replace the `FutureBuilder` fetch of `leaderboards/{period}/entries` with `collectionSnapshots()`. Wrap in `AnimatedList` keyed by `uid`; diff orderings drive insert/remove/move. Reuse `flutter_animate` (landed in v1.2) for a ~1.2 s gold highlight flash on rank change.
+
+Keep top-50 limit to cap listener cost. Provide a `MediaQuery.disableAnimations` short-circuit on slow devices. No backend changes — `startScoring` already writes deltas. Flag: `feature_live_leaderboard` in Remote Config.
+
+### Postbox of the Day  (was #106)
+
+> Replaced by **Cypher of the Week** (v1.8) on 30 Dec 2026: with about 10 active
+> players, one box somewhere in the UK is out of reach for nearly all of them.
+> Revisit when there are enough players for most days' boxes to have someone nearby.
+
+Daily-rotating "POTD" worth 2× points. Morning push with a rough region hint; in-app banner above the nav bar when active and unclaimed.
+
+Data: `postboxOfTheDay/{YYYY-MM-DD}` = `{postboxId, monarch, regionOutcode, announcedAt, expiresAt}` and an atomic `postboxOfTheDay/current` pointer. Claims get an optional `bonusReason: "potd"` tag.
+
+Selection: scheduled function at 06:00 London. Weighted-random favouring rarer monarchs, excluding last-30-day picks (`postboxOfTheDay/history`), requiring at least one historical claim (avoid dead locations). Weight penalty for low-density regions.
+
+Push: topic `potd` (or `rare_finds`), no exact coordinates. `startScoring` checks `postboxOfTheDay/current.postboxId` and applies 2× multiplier; logs `bonusReason: "potd"` and emits `potd_claimed` Analytics event.
+
+Soft-launch: enable without 2× multiplier for a week to validate selection + notification; turn on the multiplier in week 2.
+
+### Custom Analytics events and BigQuery export  (was #95)
+
+> Moved from v2.0 on 30 Dec 2026. The basic funnel is now a v1.7 item; the rest,
+> BigQuery included, can wait until the console's own reports stop being enough.
+
+> **Partly started**: `lib/analytics_service.dart` exists, and the growth work
+> already logs `share`, `invite_link_opened`, `invite_accepted`,
+> `tutorial_complete`, `first_claim`, `sign_up`, `notification_preprompt` and
+> `review_prompt_requested`. The claim/funnel events below and the BigQuery
+> export are not done.
+
+Instrument key actions + enable Firebase Analytics → BigQuery daily export so cohort/funnel/retention analysis runs in SQL.
+
+Initial events: `claim_success` (monarch, region outcode, points, isFirstOfDay), `claim_failed_quiz`, `nearby_viewed`, `compass_viewed`, `friend_added`, `leaderboard_viewed`, `james_line_shown`, `streak_broken`, `signup_complete`.
+
+Typed wrapper `lib/services/analytics_service.dart`. Strict param validation. Privacy: no PII, no exact coordinates (use outcode); opt-out toggle in settings.
+
+BigQuery: enable linked dataset in console. Add `views/` directory with SQL for common slices (DAU, funnel, claim density by region); document each view in `docs/analytics/`. Ship event wrapper first, enable BigQuery export when there's at least one view ready.
+
+### A/B testing onboarding and UX experiments  (was #94)
+
+> Moved from v2.0 on 30 Dec 2026. An experiment can't reach a
+> result at this size. Revisit at several hundred weekly claimers.
+
+Firebase A/B Testing on top of Remote Config conditions (depends on the v1.4 Remote Config work and the Analytics work above landing first).
+
+Candidate experiments: onboarding length (current James intro vs 2-screen condensed; metric `sign_up_complete`), compass granularity (8 vs 4 sectors; metric `claim_success`), empty-state CTA copy (metric `nearby_retry`).
+
+Params as string Remote Config entries (`exp_onboarding_variant`, `exp_compass_sectors`, `exp_empty_copy`) with defaults; client reads active variant and logs `experiment_exposure` for slicing.
+
+Risk: small DAU → long test duration. Pre-register minimum sample size; avoid overlapping experiments on the same surface.
+
+### FCM topics per region and monarch-era  (was #100)
+
+> Moved from v2.0 on 30 Dec 2026. Most region and
+> monarch topics would have no one in them. Revisit at several hundred weekly claimers.
+
+Topic taxonomy: `region_{outcode}`, `monarch_{code}`, `rare_finds`.
+
+On login, subscribe to `monarch_*` for opted-in monarchs (default: all rare tiers) and `rare_finds`. On "use my location" grant, subscribe to `region_{outcode}` and store the outcode locally; on change, unsubscribe old, subscribe new.
+
+New `onRareClaim` Firestore trigger sends to `rare_finds` / `monarch_{code}` / `region_{outcode}` when monarch is rare. Rate-limit per topic to max 3 messages per 24 h using `notificationRateLimits/{topic}` counter doc. Settings: "Rare find alerts" and "Claims in my area" toggles mirrored to `users/{uid}/notificationPrefs`. Quiet hours 22:00–08:00 local.
+
 ### Churn-risk retention push via BigQuery ML  (was #97)
 
-Depends on the v2.0 Analytics + BigQuery export. Firebase Predictions is deprecated. Modern path: train a BQ-ML logistic regression on the Analytics export.
+Needs several hundred weekly players and the BigQuery export above. Firebase Predictions is deprecated. Modern path: train a BQ-ML logistic regression on the Analytics export.
 
 Features: `daysSinceLastClaim`, `totalClaims`, `friendsCount`, `streakLength`, `sessionsLast7d`. Label: "did not return in next 7 days". Daily scheduled query writes predictions to GCS; Cloud Function `sendChurnPushes` reads predictions, filters `risk > 0.7 AND notificationPrefs.retentionEnabled`, sends one FCM per user per 7-day window.
 
@@ -1243,16 +1358,29 @@ Roll out the BQ model with monitoring only first; review prediction quality manu
   Android and the web, with Apple token revocation on deletion; iOS App Attest
   and web reCAPTCHA Enterprise App Check providers. PRs #199, #201, #202, #203,
   #205, #217.
-- **Growth (Oct–Nov 2026, built ahead of v1.7/v2.0)** — invite codes and links
+- **Growth (Oct–Nov 2026)** — invite codes and links
   with the two-way friend add and "Added you" (`c35ae5e`, `9a36a69`,
   `1619813`); share cards (redesigned in #238 with an optional player photo,
   shared as re-rendered pixels only, so no EXIF); the post-claim notification
   pre-prompt and store-review prompt; growth analytics events; iOS push delivery
   and foreground banners (`a31b8ed`). Plan and checklist in
   `docs/marketing-plan.md`.
+- **Annual recap (app 1.6.1, Nov 2026)** — "Your Postboxes Unpacked" (#197,
+  merged 11 Nov): a story recap with a share image, built by the scheduled
+  `buildUnpacked` at 03:00 on 19 Dec and open 19 Dec–15 Jan behind two client
+  Remote Config flags. The launch push only goes to apps that send an
+  `appVersion`. Fixes from a real-data preview (`3efd55d`, `9a656a3`, `eafef75`,
+  28 Nov) shipped in 1.6.2; it launched on 19 Dec.
 - **Shipped outside the release plan** — the streak-loss reminder notification
   (`streakReminder`, #168); the daily OSM → Firestore import in CI
   (`osm-import.yml`, #214); R8 optimised resource shrinking (#183).
+- **Shipped outside the release plan (Nov–Dec 2026)** — Wear OS Google sign-in
+  repaired (broken since May; `16dedd6` on 19 Nov, then the legacy Google
+  Sign-In API in `75fb665` on 6 Dec); ignore an "Added you" suggestion on the
+  Friends screen (`f5c5325`); hosted web pages rebuilt in Tailwind 4, with
+  robots.txt, a sitemap, llms.txt and a branded 404 (`1f4daaa`, `e018085`);
+  Android prepared for AGP built-in Kotlin, now held back only by
+  `in_app_review` (#240); CI pinned to Flutter 3.47.9 (#247).
 
 ## Open drafts and exploration (no release commitment)
 
@@ -1264,11 +1392,26 @@ Roll out the BQ model with monitoring only first; review prediction quality manu
   the deploy order (hosting → functions + rules → RC). Separately, an open
   product decision before widening `ACTIVITY_CLAIMS_AUDIENCE` beyond `admin`:
   the server can't prove a route was walked, and the abuse signals only record.
-- **#197** — "Your Postboxes Unpacked", an annual December recap (draft, ships
-  dark behind Remote Config). It needs merging and enabling before December to
-  be useful this year. Overlaps the v1.7 weekly/monthly recap.
-- **#113** — Postie avatars. Not a draft, but still unmerged; tracked under v1.7.
-- **#120** — Android XR scaffold (draft, opened 2026-05-15). Exploratory; revisit when Jetpack XR artefacts are out of alpha. Close after 6 months untouched.
+- **#249** — Postbox links (draft since 20 Nov, now planned for v1.7): a public page per postbox at
+  `/postbox/{CODE}`, app links into the claim flow, and an opt-in QR on share
+  cards. Codes are opaque on purpose, because the OSM id would reveal where a
+  home postbox is. The backend isn't deployed and it has never been tested end
+  to end on a device. Deploy order: indexes + rules → functions → hosting → app
+  releases. Add `/postbox/*` to the AASA only once an iOS build that handles it
+  is live. QR stickers on real postboxes are parked (Postal Services Act 2000
+  s.86).
+- **#248** — Flutter 3.50 and `package:material_ui` (draft since 19 Nov). CI
+  stays pinned to 3.47.9 until it merges; move the pin in the same change. It
+  wraps flutter_map's attribution widget in the deprecated
+  `MaterialUiCompatibilityBridge`, to remove once flutter_map moves to
+  material_ui.
+- **#113** — Postie avatars. Rebased and reviewed on 30 Dec, still unmerged;
+  tracked under v1.7.
+- **#120** — Android XR scaffold (draft, opened 2026-05-15, last touched
+  2026-11-04). Exploratory; revisit when Jetpack XR artefacts are out of alpha.
+  Close after 6 months untouched (May 2027).
+- **Dependabot** — 11 open bump PRs (#265, #272, #275–#283) since the December
+  roll-up (#273). Roll them up on an integration branch again.
 
 ---
 

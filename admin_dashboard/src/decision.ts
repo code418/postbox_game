@@ -50,6 +50,11 @@ export function impactParam(c: CypherChoice): string | null {
   return null;
 }
 
+/** The cypher a cypher report says the box has now (null = plain). */
+export function recordedCypher(r: ReportSummaryDto): CypherChoice {
+  return r.currentMonarch === null ? { kind: "plain" } : { kind: "key", key: r.currentMonarch };
+}
+
 export function sameChoice(a: CypherChoice, b: CypherChoice): boolean {
   return a.kind === b.kind && (a.kind !== "key" || (b.kind === "key" && a.key === b.key));
 }
@@ -92,6 +97,9 @@ export function confirmBlocker(c: ConfirmContext): string | null {
     if (!c.impactReady) return "Wait for the impact preview to load.";
   }
   if (d.cypher.kind === "unsure" && !unsureAllowed(c.report)) return "Pick the cypher first: 1 to 9, or 0 for plain.";
+  if (!c.override && c.report.type === "wrong_cypher" && d.cypher.kind !== "unsure" && sameChoice(d.cypher, recordedCypher(c.report))) {
+    return "That's the cypher we already have. Reject it, or press Shift+Enter to accept anyway, for example to fix the reference.";
+  }
   if (!c.override && c.flags.some((f) => f.severity === "high")) {
     return "This looks like a duplicate. Press Shift+Enter to accept anyway.";
   }

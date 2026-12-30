@@ -39,6 +39,13 @@ export const REJECT_PRESETS: ReadonlyArray<string> = [
 ];
 
 /** Limits the dashboard mirrors in its form (same values the validators use). */
+/** The note the review dashboard sends when it rejects the rest of a cluster
+ *  after accepting one: new-box reports at one spot, or cypher reports on one box. */
+export const DUPLICATE_REJECT_NOTES = {
+  spot: REJECT_PRESETS[0],
+  box: REJECT_PRESETS[4],
+} as const;
+
 export const REVIEW_LIMITS = { noteMax: NOTE_MAX, referenceMax: REFERENCE_MAX } as const;
 
 // ── input validation ────────────────────────────────────────────────────────
@@ -315,7 +322,17 @@ export async function performReview(
   if (decision === "reject") {
     const update: Record<string, unknown> = { status: "rejected", reviewedBy: adminUid, reviewedAt: now };
     if (reviewNote) update.reviewNote = reviewNote;
-    await reportRef.set(update, { merge: true });
+    // Re-check inside a transaction: another reviewer (the app, or a second
+    // dashboard) may have accepted it since the read above, and a blind merge
+    // would then mark an applied correction "rejected".
+    await db.runTransaction(async (tx) => {
+      const fresh = await tx.get(reportRef);
+      const status = (fresh.data() as { status?: string } | undefined)?.status;
+      if (status !== "pending") {
+        throw new functions.https.HttpsError("failed-precondition", `Report already ${status ?? "deleted"}`);
+      }
+      tx.set(reportRef, update, { merge: true });
+    });
     return { status: "rejected" };
   }
 
@@ -493,6 +510,56 @@ export async function performReview(
   await reportRef.set(update, { merge: true });
 
   return { status: "accepted", osmEditUrl, osmChangesetPath: osmChangesetPath ?? null, rescoredClaims, affectedUsers, rescoreTotalDelta };
+}
+
+/**
+ * Puts a rejected report back in the queue. Only rejections: a reject only
+ * stamped the report, whereas an accept changed a postbox and rescored claims.
+ * The old review moves to `reviewHistory`. `reviewedAt` is deleted, which also
+ * keeps the report out of the retention sweep (it ranges on `reviewedAt`)
+ * until it's reviewed again. Refused once that sweep has removed the photos
+ * and note, since there would be nothing left to review. Used by the local
+ * review dashboard; not exposed as a callable.
+ */
+export async function reopenReport(db: admin.firestore.Firestore, adminUid: string, reportId: string): Promise<void> {
+  if (typeof reportId !== "string" || reportId.length === 0 || reportId.includes("/")) throw err("reportId is required");
+  const reportRef = db.collection("reports").doc(reportId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(reportRef);
+    if (!snap.exists) throw new functions.https.HttpsError("not-found", "Report not found");
+    const report = snap.data() as {
+      status?: string;
+      reviewedBy?: string;
+      reviewedAt?: unknown;
+      reviewNote?: string;
+      mediaPurgedAt?: unknown;
+      reviewHistory?: unknown;
+    };
+    if (report.status !== "rejected") {
+      throw new functions.https.HttpsError("failed-precondition", `Only rejected reports can be reopened; this one is ${report.status ?? "unknown"}`);
+    }
+    if (report.mediaPurgedAt !== undefined) {
+      throw new functions.https.HttpsError("failed-precondition", "Data retention has removed this report's photos and note, so there is nothing left to review");
+    }
+    const history = Array.isArray(report.reviewHistory) ? report.reviewHistory : [];
+    tx.set(reportRef, {
+      status: "pending",
+      reviewedAt: admin.firestore.FieldValue.delete(),
+      reviewedBy: admin.firestore.FieldValue.delete(),
+      reviewNote: admin.firestore.FieldValue.delete(),
+      reviewHistory: [
+        ...history,
+        {
+          status: "rejected",
+          reviewedBy: report.reviewedBy ?? null,
+          reviewedAt: report.reviewedAt ?? null,
+          reviewNote: report.reviewNote ?? null,
+          reopenedBy: adminUid,
+          reopenedAt: admin.firestore.Timestamp.now(),
+        },
+      ],
+    }, { merge: true });
+  });
 }
 
 export const reviewReport = functions.https.onCall({ timeoutSeconds: 300 }, async (request) => {

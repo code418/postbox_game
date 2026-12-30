@@ -167,10 +167,10 @@ class _PostboxMapState extends State<PostboxMap> {
         // Attribution kept above the JamesStrip clearance area.
         Padding(
           padding: EdgeInsets.only(bottom: widget.bottomPadding),
-          child: RichAttributionWidget(
-            attributions: [
-              TextSourceAttribution('OpenStreetMap contributors'),
-            ],
+          child: ExpandableAttributionLayer(
+            backgroundColor: Theme.of(context).colorScheme.surface,
+            expandedBuilder: (context) =>
+                const Text('© OpenStreetMap contributors'),
           ),
         ),
       ],

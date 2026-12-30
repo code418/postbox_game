@@ -6,7 +6,9 @@ import type {
 } from "../../../functions/src/_reviewTypes";
 import { cypherName } from "../monarchs.ts";
 import { dateTime, percent, relativeTime, signed } from "../format.ts";
+import { useState } from "react";
 import { api, saveFile, fetchBlob } from "../api.ts";
+import { CopyButton } from "./Chrome.tsx";
 
 export function FlagsPanel({ flags, loading, osmState, osmError }: {
   flags: ReadonlyArray<DuplicateFlagDto>;
@@ -41,11 +43,17 @@ export function FlagsPanel({ flags, loading, osmState, osmError }: {
   );
 }
 
-export function ReporterPanel({ ctx, loading }: { ctx: ReporterContextDto | undefined; loading: boolean }) {
+export function ReporterPanel({ ctx, loading, title = "Reporter", onOpenPlayer }: {
+  ctx: ReporterContextDto | undefined;
+  loading: boolean;
+  title?: string;
+  /** Shows an "Open player" link to the Players view. */
+  onOpenPlayer?: (uid: string) => void;
+}) {
   if (loading || !ctx) {
     return (
       <section className="panel">
-        <h2>Reporter</h2>
+        <h2>{title}</h2>
         <p className="muted">Loading.</p>
       </section>
     );
@@ -53,7 +61,7 @@ export function ReporterPanel({ ctx, loading }: { ctx: ReporterContextDto | unde
   if (ctx.deletedAccount) {
     return (
       <section className="panel">
-        <h2>Reporter</h2>
+        <h2>{title}</h2>
         <p>The reporter deleted their account. Their reports were anonymised.</p>
       </section>
     );
@@ -62,10 +70,14 @@ export function ReporterPanel({ ctx, loading }: { ctx: ReporterContextDto | unde
   const lowTrust = ctx.trustScore < 70;
   return (
     <section className="panel" aria-labelledby="reporter-h">
-      <h2 id="reporter-h">Reporter</h2>
+      <h2 id="reporter-h">{title}</h2>
       <p className="reporter-name">
         {ctx.displayName ?? "No display name"}
         <code className="uid">{ctx.uid}</code>
+        <CopyButton text={ctx.uid} label="player uid" />
+        {onOpenPlayer && (
+          <button type="button" className="link open-player" onClick={() => onOpenPlayer(ctx.uid)}>Open player</button>
+        )}
       </p>
       <dl className="facts compact">
         <dt>Account</dt>
@@ -176,8 +188,19 @@ export function ImpactPanel({ impact, loading, error, choiceLabel }: { impact: C
   );
 }
 
-export function OutcomePanel({ detail }: { detail: ReportDetailDto }) {
+export function OutcomePanel({ detail, onReopen }: { detail: ReportDetailDto; onReopen?: () => Promise<void> }) {
   const accepted = detail.status === "accepted";
+  const [reopen, setReopen] = useState<"idle" | "confirm" | "busy">("idle");
+  const [reopenError, setReopenError] = useState<string | null>(null);
+  const doReopen = () => {
+    if (!onReopen) return;
+    setReopen("busy");
+    setReopenError(null);
+    onReopen().catch((e: Error) => {
+      setReopen("idle");
+      setReopenError(e.message);
+    });
+  };
   const downloadOsc = async () => saveFile(`report-${detail.id}.osc`, await fetchBlob(api.oscPath(detail.id)));
   return (
     <section className="panel" aria-labelledby="outcome-h">
@@ -232,6 +255,24 @@ export function OutcomePanel({ detail }: { detail: ReportDetailDto }) {
           {detail.osmChangesetPath && <button type="button" onClick={() => void downloadOsc()}>Download .osc</button>}
         </p>
       )}
+      {!accepted && onReopen && (
+        detail.mediaPurged ? (
+          <p className="muted small">Can't be reopened: data retention has removed its photos and note.</p>
+        ) : reopen === "idle" ? (
+          <p className="actions">
+            <button type="button" onClick={() => setReopen("confirm")}>Reopen</button>
+            <span className="muted small">Puts it back in the queue. The reporter sees it as pending again.</span>
+          </p>
+        ) : (
+          <p className="actions">
+            <button type="button" className="primary" onClick={doReopen} disabled={reopen === "busy"}>
+              {reopen === "busy" ? "Reopening" : "Put it back in the queue"}
+            </button>
+            <button type="button" className="quiet" onClick={() => setReopen("idle")} disabled={reopen === "busy"}>Cancel</button>
+          </p>
+        )
+      )}
+      {reopenError && <p className="error-line" role="alert">{reopenError}</p>}
     </section>
   );
 }

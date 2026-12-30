@@ -1,18 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import type { SessionDto } from "../../../functions/src/_reviewTypes";
 import { SHORTCUTS, type View } from "../keys.ts";
+import { toastLifetimeMs } from "../queue.ts";
+import type { LiveState } from "../hooks.ts";
 
-export function TopBar({ session, view, onView, pendingCount, onHelp }: {
+export function TopBar({ session, view, onView, pendingCount, live, onHelp }: {
   session: SessionDto;
   view: View;
   onView: (v: View) => void;
   pendingCount: number | null;
+  live: LiveState;
   onHelp: () => void;
 }) {
   const tabs: Array<[View, string, string]> = [
     ["queue", "Queue", pendingCount === null ? "" : String(pendingCount)],
     ["history", "History", ""],
     ["osm", "OSM edits", ""],
+    ["flags", "Flags", ""],
+    ["players", "Players", ""],
+    ["postboxes", "Postboxes", ""],
+    ["status", "Status", ""],
   ];
   return (
     <header className="topbar">
@@ -35,6 +42,16 @@ export function TopBar({ session, view, onView, pendingCount, onHelp }: {
           </span>
         )}
         {session.pointsOverrideActive && <span className="badge">Remote Config points</span>}
+        {live === "paused" && (
+          <span className="badge badge-gold" title="The server lost its Firestore listener and is reconnecting. Lists may be out of date until it's back.">
+            Live updates paused, reconnecting
+          </span>
+        )}
+        {live === "offline" && (
+          <span className="badge badge-gold" title="The live-update stream to the review server dropped. Retrying, and the queue still refreshes every 2 minutes.">
+            Live updates off, retrying
+          </span>
+        )}
         <span className="reviewer" title={session.reviewer.uid}>
           {session.reviewer.displayName ?? session.reviewer.uid} on {session.projectId}
         </span>
@@ -105,31 +122,69 @@ export function BatchRejectDialog({ count, presets, noteMax, onConfirm, onClose 
     );
   };
   return (
-    <dialog ref={ref} className="sheet" onClose={onClose} aria-labelledby="batch-h">
-      <h2 id="batch-h">Reject {count} report{count === 1 ? "" : "s"}</h2>
-      <p>Every reporter sees the same note in their My reports list.</p>
-      <ol className="presets">
-        {presets.map((p) => (
-          <li key={p}>
-            <button type="button" className={note === p ? "is-on" : undefined} onClick={() => setNote(p)} disabled={busy}>{p}</button>
-          </li>
-        ))}
-      </ol>
-      <label className="field">
-        <span className="field-label">
-          Note to the reporters
-          <span className={`counter${tooLong ? " warn" : ""}`}>{note.trim().length} of {noteMax}</span>
-        </span>
-        <input value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} autoFocus />
-      </label>
-      {error && <p className="error-line" role="alert">{error}</p>}
-      <div className="confirm-row">
-        <button type="button" className="danger" onClick={submit} disabled={busy || tooLong}>
-          {busy ? "Rejecting" : `Reject ${count} report${count === 1 ? "" : "s"}`}
-        </button>
-        <button type="button" className="quiet" onClick={() => ref.current?.close()} disabled={busy}>Cancel</button>
-      </div>
+    <dialog
+      ref={ref}
+      className="sheet"
+      onClose={onClose}
+      // Esc would close the dialog while the rejects are still being written.
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      aria-labelledby="batch-h"
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy && !tooLong) submit();
+        }}
+      >
+        <h2 id="batch-h">Reject {count} report{count === 1 ? "" : "s"}</h2>
+        <p>Every reporter sees the same note in their My reports list.</p>
+        <ol className="presets">
+          {presets.map((p) => (
+            <li key={p}>
+              <button type="button" className={note === p ? "is-on" : undefined} onClick={() => setNote(p)} disabled={busy}>{p}</button>
+            </li>
+          ))}
+        </ol>
+        <label className="field">
+          <span className="field-label">
+            Note to the reporters
+            <span className={`counter${tooLong ? " warn" : ""}`}>{note.trim().length} of {noteMax}</span>
+          </span>
+          <input value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} autoFocus />
+        </label>
+        {error && <p className="error-line" role="alert">{error}</p>}
+        <div className="confirm-row">
+          <button type="submit" className="danger" disabled={busy || tooLong}>
+            {busy ? "Rejecting" : `Reject ${count} report${count === 1 ? "" : "s"}`}
+            {!busy && <kbd>Enter</kbd>}
+          </button>
+          <button type="button" className="quiet" onClick={() => ref.current?.close()} disabled={busy}>Cancel</button>
+        </div>
+      </form>
     </dialog>
+  );
+}
+
+/** A small button that copies `text` and says so for a moment. */
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const t = window.setTimeout(() => setState("idle"), 1_500);
+    return () => window.clearTimeout(t);
+  }, [state]);
+  return (
+    <button
+      type="button"
+      className="copy-button"
+      onClick={() => navigator.clipboard.writeText(text).then(() => setState("done"), () => setState("failed"))}
+      aria-label={`Copy ${label}`}
+      title={`Copy ${label}`}
+    >
+      {state === "done" ? "Copied" : state === "failed" ? "Couldn't copy" : "Copy"}
+    </button>
   );
 }
 
@@ -143,19 +198,42 @@ export interface Toast {
 export function Toasts({ toasts, onDismiss }: { toasts: ReadonlyArray<Toast>; onDismiss: (id: number) => void }) {
   return (
     <div className="toasts" role="status" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className={`toast toast-${t.tone}`}>
-          <span>{t.text}</span>
-          {t.links?.map((l) =>
-            l.href ? (
-              <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a>
-            ) : (
-              <button key={l.label} type="button" className="link" onClick={l.onClick}>{l.label}</button>
-            ),
-          )}
-          <button type="button" className="toast-x" onClick={() => onDismiss(t.id)} aria-label="Dismiss">×</button>
-        </div>
-      ))}
+      {toasts.map((t) => <ToastItem key={t.id} toast={t} onDismiss={() => onDismiss(t.id)} />)}
+    </div>
+  );
+}
+
+/** One toast. It times out on its own, but never while the pointer or focus is
+ *  on it, and a toast with an action stays until it's dismissed. */
+function ToastItem({ toast: t, onDismiss }: { toast: Toast; onDismiss: () => void }) {
+  const [held, setHeld] = useState(false);
+  const lifetime = toastLifetimeMs(t);
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
+  useEffect(() => {
+    if (held || lifetime === null) return;
+    const timer = window.setTimeout(() => dismiss.current(), lifetime);
+    return () => window.clearTimeout(timer);
+  }, [held, lifetime]);
+  return (
+    <div
+      className={`toast toast-${t.tone}`}
+      onMouseEnter={() => setHeld(true)}
+      onMouseLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false);
+      }}
+    >
+      <span>{t.text}</span>
+      {t.links?.map((l) =>
+        l.href ? (
+          <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a>
+        ) : (
+          <button key={l.label} type="button" className="link" onClick={l.onClick}>{l.label}</button>
+        ),
+      )}
+      <button type="button" className="toast-x" onClick={onDismiss} aria-label="Dismiss">×</button>
     </div>
   );
 }
