@@ -176,6 +176,16 @@ void main() {
       expect(states.last.isFailure, isTrue);
       expect(states.last.errorMessage, 'No internet connection.');
     });
+
+    test('says how to get in when the email joined another way', () async {
+      final auth =
+          _ThrowingProviderAuth('account-exists-with-different-credential');
+      final states = await run(auth);
+      expect(states.last.isFailure, isTrue);
+      expect(states.last.errorCode, 'account-exists-with-different-credential');
+      expect(states.last.errorMessage, contains('already has an account'));
+      expect(states.last.errorMessage, isNot(contains('try again')));
+    });
   });
 
   group('deleteAccount for an Apple user', () {

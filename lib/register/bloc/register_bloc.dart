@@ -56,7 +56,8 @@ class RegisterBloc extends Bloc<RegisterEvent, RegisterState> {
   static String _mapFirebaseError(String code) {
     switch (code) {
       case 'email-already-in-use':
-        return 'An account already exists with that email.';
+        return 'That email already has an account. Go back and sign in the '
+            'way you did the first time: Google, Apple, or email and password.';
       case 'invalid-email':
         return 'That email address isn\'t valid.';
       case 'weak-password':
