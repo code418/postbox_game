@@ -19,6 +19,7 @@ import 'package:postbox_game/james_strip.dart';
 import 'package:postbox_game/leaderboard_screen.dart';
 import 'package:postbox_game/nearby.dart';
 import 'package:postbox_game/services/crashlytics_helper.dart';
+import 'package:postbox_game/services/notification_taps.dart';
 import 'package:postbox_game/services/pending_invite_store.dart';
 import 'package:postbox_game/widgets/invite_accept_flow.dart';
 import 'package:postbox_game/reports/my_reports_screen.dart';
@@ -62,6 +63,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   UnpackedRecap? _unpacked;
   bool _showUnpackedBanner = false;
   bool _inviteFlowRunning = false;
+
+  /// A recap notification was tapped before the recap had loaded.
+  bool _openUnpackedWhenLoaded = false;
 
   static const _destinations = [
     NavigationDestination(
@@ -126,7 +130,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     // picked up on the first frame; one opened while Home is up bumps the
     // signal.
     PendingInviteStore.signal.addListener(_takePendingInvite);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _takePendingInvite());
+    // A tapped notification's destination is parked the same way.
+    NotificationTaps.signal.addListener(_takeNotificationTap);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _takeNotificationTap();
+      _takePendingInvite();
+    });
     CrashlyticsHelper.setContext(
         CrashlyticsHelper.keyActiveTab, _tabName(_selectedIndex));
     // The "Admin · Reports" menu item only appears for users holding the
@@ -155,6 +164,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         await (widget.unpackedRepository ?? UnpackedRepository()).load(uid);
     if (!mounted || recap == null) return;
     setState(() => _unpacked = recap);
+    if (_openUnpackedWhenLoaded) {
+      _openUnpackedWhenLoaded = false;
+      _openUnpacked();
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!(prefs.getBool(unpackedBannerDoneKey(recap.year)) ?? false) &&
@@ -195,6 +208,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void dispose() {
     OutboxSync.instance.lastSummary.removeListener(_onFlushSummary);
     PendingInviteStore.signal.removeListener(_takePendingInvite);
+    NotificationTaps.signal.removeListener(_takeNotificationTap);
     WidgetsBinding.instance.removeObserver(this);
     _jamesController.dispose();
     super.dispose();
@@ -224,6 +238,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     } finally {
       _inviteFlowRunning = false;
     }
+  }
+
+  /// Opens the screen a tapped notification was about.
+  void _takeNotificationTap() {
+    if (!mounted) return;
+    final target = NotificationTaps.take();
+    if (target == null) return;
+    popToHome(Navigator.of(context));
+    if (target == NotificationTarget.unpacked) {
+      if (_unpacked == null) {
+        _openUnpackedWhenLoaded = true;
+      } else {
+        _openUnpacked();
+      }
+      return;
+    }
+    final index = _tabNames.indexOf(target.name);
+    setState(() => _selectedIndex = index);
+    CrashlyticsHelper.setContext(
+        CrashlyticsHelper.keyActiveTab, _tabName(index));
   }
 
   void _onFlushSummary() {

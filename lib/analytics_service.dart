@@ -228,6 +228,11 @@ class Analytics {
   static Future<void> notificationPrePrompt({required bool accepted}) =>
       _log('notification_preprompt', {'accepted': accepted ? 1 : 0});
 
+  /// A notification was tapped. [target] is where it led (`claim`, `scores`,
+  /// `friends`, `unpacked`).
+  static Future<void> notificationOpened({required String target}) =>
+      _log('notification_opened', {'target': target});
+
   /// The in-app review flow was requested after [trigger] (`rare_claim`,
   /// `streak`). The OS decides whether a sheet actually appears, so this
   /// counts requests, not impressions.
