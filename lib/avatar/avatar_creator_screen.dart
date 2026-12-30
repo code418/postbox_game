@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../maintenance_guard.dart';
 import '../theme.dart';
 import 'avatar_config.dart';
+import 'avatar_parts.dart';
 import 'postie_avatar.dart';
 
 /// "Your Postie Profile" — the avatar workshop.
@@ -13,7 +17,11 @@ import 'postie_avatar.dart';
 /// and saves back to Firestore. Display sites (friends list, leaderboards,
 /// profile) read from the same field and re-render.
 class AvatarCreatorScreen extends StatefulWidget {
-  const AvatarCreatorScreen({super.key});
+  const AvatarCreatorScreen({super.key, this.firestore, this.uid});
+
+  /// Overrides for tests.
+  final FirebaseFirestore? firestore;
+  final String? uid;
 
   static Route<void> route() =>
       MaterialPageRoute(builder: (_) => const AvatarCreatorScreen());
@@ -29,7 +37,10 @@ class _AvatarCreatorScreenState extends State<AvatarCreatorScreen> {
   bool _saving = false;
   String? _loadError;
 
-  String? get _uid => FirebaseAuth.instance.currentUser?.uid;
+  FirebaseFirestore get _firestore =>
+      widget.firestore ?? FirebaseFirestore.instance;
+
+  String? get _uid => widget.uid ?? FirebaseAuth.instance.currentUser?.uid;
 
   @override
   void initState() {
@@ -45,7 +56,7 @@ class _AvatarCreatorScreenState extends State<AvatarCreatorScreen> {
       return;
     }
     try {
-      final doc = await FirebaseFirestore.instance
+      final doc = await _firestore
           .collection('users')
           .doc(uid)
           .get();
@@ -68,19 +79,46 @@ class _AvatarCreatorScreenState extends State<AvatarCreatorScreen> {
     }
   }
 
+  void _retryLoad() {
+    setState(() {
+      _loadError = null;
+      _loading = true;
+    });
+    _load();
+  }
+
   Future<void> _save() async {
     final uid = _uid;
-    if (uid == null) return;
+    if (uid == null ||
+        MaintenanceGuard.blocked(context, actionLabel: 'save your avatar')) {
+      return;
+    }
+    final draft = _draft;
     setState(() => _saving = true);
     try {
-      await FirebaseFirestore.instance
+      // update() replaces the whole map. A merging set() would keep stray keys,
+      // which the rules reject.
+      await _firestore
           .collection('users')
           .doc(uid)
-          .set({'avatar': _draft.toMap()}, SetOptions(merge: true));
+          .update({'avatar': draft.toMap()})
+          .timeout(const Duration(seconds: 8));
       if (!mounted) return;
-      setState(() => _saved = _draft);
+      setState(() => _saved = draft);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Avatar saved')),
+        const SnackBar(
+            content: Text(
+                'Avatar saved. Leaderboards update with your next claim.')),
+      );
+    } on TimeoutException {
+      // Offline, a write only completes once the server confirms it. Firestore
+      // has queued it, so don't keep the player waiting.
+      if (!mounted) return;
+      setState(() => _saved = draft);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text(
+                "No signal. Your avatar will save when you're back online.")),
       );
     } on FirebaseException catch (_) {
       if (mounted) {
@@ -119,7 +157,9 @@ class _AvatarCreatorScreenState extends State<AvatarCreatorScreen> {
           IconButton(
             icon: const Icon(Icons.shuffle),
             tooltip: 'Surprise me',
-            onPressed: _loading || _saving ? null : _randomise,
+            onPressed: _loading || _saving || _loadError != null
+                ? null
+                : _randomise,
           ),
         ],
       ),
@@ -141,6 +181,11 @@ class _AvatarCreatorScreenState extends State<AvatarCreatorScreen> {
                         const SizedBox(height: AppSpacing.md),
                         Text(_loadError!,
                             style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: AppSpacing.md),
+                        TextButton(
+                          onPressed: _retryLoad,
+                          child: const Text('Try again'),
+                        ),
                       ],
                     ),
                   ),
@@ -161,7 +206,7 @@ class _AvatarCreatorScreenState extends State<AvatarCreatorScreen> {
                             for (final slot in AvatarSlot.values)
                               _SlotRow(
                                 slot: slot,
-                                index: _draft[slot],
+                                config: _draft,
                                 onPrev: () => _cycle(slot, -1),
                                 onNext: () => _cycle(slot, 1),
                               ),
@@ -216,7 +261,7 @@ class _StageCard extends StatelessWidget {
             PostieAvatar(config: config, size: 220),
             const SizedBox(height: AppSpacing.md),
             Text(
-              'Tap arrows to cycle each part — or shuffle the lot.',
+              'Tap arrows to cycle each part, or shuffle the lot.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -231,28 +276,21 @@ class _StageCard extends StatelessWidget {
 
 class _SlotRow extends StatelessWidget {
   final AvatarSlot slot;
-  final int index;
+  final AvatarConfig config;
   final VoidCallback onPrev;
   final VoidCallback onNext;
 
   const _SlotRow({
     required this.slot,
-    required this.index,
+    required this.config,
     required this.onPrev,
     required this.onNext,
   });
 
-  Color? _swatch() {
-    final hex = slot.swatchColor(index);
-    if (hex == null) return null;
-    final n = int.parse(hex.substring(1), radix: 16);
-    return Color(0xFF000000 | n);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final swatch = _swatch();
-    final total = slot.length();
+    final option = config[slot];
+    final swatch = option is AvatarColorOption ? Color(option.color) : null;
     return Padding(
       padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md, vertical: AppSpacing.xs),
@@ -292,13 +330,13 @@ class _SlotRow extends StatelessWidget {
                 ],
                 Expanded(
                   child: Text(
-                    slot.optionName(index),
+                    option.name,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 Text(
-                  '${index + 1}/$total',
+                  '${config.indexOf(slot) + 1}/${slot.options.length}',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),

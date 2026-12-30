@@ -2,147 +2,107 @@ import 'dart:math';
 
 import 'avatar_parts.dart';
 
-/// One slot the user can pick from in the avatar creator.
+/// One slot the user can pick from in the avatar creator. [key] is the field
+/// name in the saved map, and also the art folder's name for drawn slots. The
+/// keys are repeated in firestore.rules and functions/src/_leaderboardUtils.ts
+/// (pinned by test/cross_language_sync_test.dart).
 enum AvatarSlot {
-  background('bg', 'Background'),
-  skin('skin', 'Skin Tone'),
-  head('head', 'Head Shape'),
-  hair('hair', 'Hair Style'),
-  hairColor('hairColor', 'Hair Colour'),
-  eyes('eyes', 'Eyes'),
-  nose('nose', 'Nose'),
-  facial('facial', 'Facial Hair'),
-  glasses('glasses', 'Glasses'),
-  hat('hat', 'Hat');
+  background('bg', 'Background', avatarBackgrounds),
+  skin('skin', 'Skin Tone', avatarSkin),
+  head('head', 'Head Shape', avatarHeads),
+  hair('hair', 'Hair Style', avatarHair),
+  hairColor('hairColor', 'Hair Colour', avatarHairColors),
+  eyes('eyes', 'Eyes', avatarEyes),
+  nose('nose', 'Nose', avatarNoses),
+  facial('facial', 'Facial Hair', avatarFacial),
+  glasses('glasses', 'Glasses', avatarGlasses),
+  hat('hat', 'Hat', avatarHats);
 
   final String key;
   final String label;
-  const AvatarSlot(this.key, this.label);
+  final List<AvatarOption> options;
+  const AvatarSlot(this.key, this.label, this.options);
 
-  int length() => switch (this) {
-        AvatarSlot.background => avatarBackgrounds.length,
-        AvatarSlot.skin => avatarSkin.length,
-        AvatarSlot.head => avatarHeads.length,
-        AvatarSlot.hair => avatarHair.length,
-        AvatarSlot.hairColor => avatarHairColors.length,
-        AvatarSlot.eyes => avatarEyes.length,
-        AvatarSlot.nose => avatarNoses.length,
-        AvatarSlot.facial => avatarFacial.length,
-        AvatarSlot.glasses => avatarGlasses.length,
-        AvatarSlot.hat => avatarHats.length,
-      };
-
-  String optionName(int index) {
-    final i = index.clamp(0, length() - 1);
-    return switch (this) {
-      AvatarSlot.background => avatarBackgrounds[i].name,
-      AvatarSlot.skin => avatarSkin[i].name,
-      AvatarSlot.head => avatarHeads[i].name,
-      AvatarSlot.hair => avatarHair[i].name,
-      AvatarSlot.hairColor => avatarHairColors[i].name,
-      AvatarSlot.eyes => avatarEyes[i].name,
-      AvatarSlot.nose => avatarNoses[i].name,
-      AvatarSlot.facial => avatarFacial[i].name,
-      AvatarSlot.glasses => avatarGlasses[i].name,
-      AvatarSlot.hat => avatarHats[i].name,
-    };
-  }
-
-  /// Hex string for slot options that have a swatch (skin, hair, bg).
-  String? swatchColor(int index) {
-    final i = index.clamp(0, length() - 1);
-    return switch (this) {
-      AvatarSlot.background => avatarBackgrounds[i].fill,
-      AvatarSlot.skin => avatarSkin[i].fill,
-      AvatarSlot.hairColor => avatarHairColors[i].fill,
-      _ => null,
-    };
+  AvatarOption? byId(Object? id) {
+    for (final option in options) {
+      if (option.id == id) return option;
+    }
+    return null;
   }
 }
 
-/// User's avatar configuration — a small map of slot indices.
+/// A player's avatar: one option per slot, saved by id.
 class AvatarConfig {
-  final Map<AvatarSlot, int> indices;
+  final Map<AvatarSlot, AvatarOption> _options;
 
-  const AvatarConfig._(this.indices);
+  const AvatarConfig._(this._options);
 
-  factory AvatarConfig.fromIndices(Map<AvatarSlot, int> indices) {
-    final clamped = <AvatarSlot, int>{};
-    for (final slot in AvatarSlot.values) {
-      final raw = indices[slot] ?? 0;
-      clamped[slot] = raw.clamp(0, slot.length() - 1);
-    }
-    return AvatarConfig._(clamped);
-  }
+  /// Missing and unknown ids become the slot's first option.
+  factory AvatarConfig.fromIds(Map<AvatarSlot, String> ids) => AvatarConfig._({
+        for (final slot in AvatarSlot.values)
+          slot: slot.byId(ids[slot]) ?? slot.options.first,
+      });
 
-  /// Default Postman James-ish avatar: peach skin, side-parting hair, brown
-  /// hair, happy eyes, button nose, postman cap, navy background.
-  factory AvatarConfig.defaultPostie() => AvatarConfig.fromIndices({
-        AvatarSlot.background: 1, // navy
-        AvatarSlot.skin: 1, // peach
-        AvatarSlot.head: 0, // oval
-        AvatarSlot.hair: 2, // side parting
-        AvatarSlot.hairColor: 1, // brown
-        AvatarSlot.eyes: 2, // happy
-        AvatarSlot.nose: 0, // button
-        AvatarSlot.facial: 0, // clean shaven
-        AvatarSlot.glasses: 0, // none
-        AvatarSlot.hat: 1, // postman cap
+  /// The starting point for a player with no avatar yet.
+  factory AvatarConfig.defaultPostie() => AvatarConfig.fromIds(const {
+        AvatarSlot.background: 'navy',
+        AvatarSlot.skin: 'peach',
+        AvatarSlot.head: 'oval',
+        AvatarSlot.hair: 'side',
+        AvatarSlot.hairColor: 'brown',
+        AvatarSlot.eyes: 'happy',
+        AvatarSlot.nose: 'button',
+        AvatarSlot.facial: 'none',
+        AvatarSlot.glasses: 'none',
+        AvatarSlot.hat: 'postman',
       });
 
   factory AvatarConfig.random([Random? rng]) {
     final r = rng ?? Random();
-    return AvatarConfig.fromIndices({
+    return AvatarConfig._({
       for (final slot in AvatarSlot.values)
-        slot: slot == AvatarSlot.hat
-            // Hats appear roughly half the time so randomise doesn't always crown the user.
-            ? (r.nextDouble() < 0.5 ? 0 : r.nextInt(slot.length()))
-            : r.nextInt(slot.length()),
+        // Half of all shuffles go hatless, so hair gets seen too.
+        slot: slot == AvatarSlot.hat && r.nextBool()
+            ? slot.options.first
+            : slot.options[r.nextInt(slot.options.length)],
     });
   }
 
-  /// Parse from Firestore `users/{uid}.avatar` map. Returns null for missing /
-  /// unrecognised structure so the caller can fall back to the initials avatar.
+  /// Parse from Firestore `users/{uid}.avatar`. Never throws: other players'
+  /// maps are untrusted, and one bad avatar must not break a whole list. Null
+  /// when nothing in it is recognised, so the caller shows initials.
   static AvatarConfig? tryFromMap(Object? raw) {
     if (raw is! Map) return null;
-    final indices = <AvatarSlot, int>{};
+    final ids = <AvatarSlot, String>{};
     for (final slot in AvatarSlot.values) {
-      final v = raw[slot.key];
-      if (v is num) indices[slot] = v.toInt();
+      final option = slot.byId(raw[slot.key]);
+      if (option != null) ids[slot] = option.id;
     }
-    if (indices.isEmpty) return null;
-    return AvatarConfig.fromIndices(indices);
+    return ids.isEmpty ? null : AvatarConfig.fromIds(ids);
   }
 
-  Map<String, int> toMap() =>
-      {for (final slot in AvatarSlot.values) slot.key: indices[slot] ?? 0};
+  Map<String, String> toMap() =>
+      {for (final slot in AvatarSlot.values) slot.key: this[slot].id};
 
-  int operator [](AvatarSlot slot) => indices[slot] ?? 0;
+  AvatarOption operator [](AvatarSlot slot) => _options[slot]!;
 
-  AvatarConfig copyWith(AvatarSlot slot, int value) {
-    final next = Map<AvatarSlot, int>.from(indices);
-    next[slot] = value.clamp(0, slot.length() - 1);
-    return AvatarConfig._(next);
-  }
+  /// The colour option of a colour slot.
+  AvatarColorOption colorOf(AvatarSlot slot) =>
+      this[slot] as AvatarColorOption;
+
+  int indexOf(AvatarSlot slot) => slot.options.indexOf(this[slot]);
 
   AvatarConfig cycle(AvatarSlot slot, int direction) {
-    final len = slot.length();
-    final cur = this[slot];
-    final next = (cur + direction + len) % len;
-    return copyWith(slot, next);
+    final next = (indexOf(slot) + direction) % slot.options.length;
+    return AvatarConfig._({..._options, slot: slot.options[next]});
   }
 
   @override
-  bool operator ==(Object other) {
-    if (other is! AvatarConfig) return false;
-    for (final slot in AvatarSlot.values) {
-      if (other[slot] != this[slot]) return false;
-    }
-    return true;
-  }
+  bool operator ==(Object other) =>
+      other is AvatarConfig &&
+      AvatarSlot.values.every((slot) => other[slot].id == this[slot].id);
 
   @override
-  int get hashCode => Object.hashAll([
-        for (final slot in AvatarSlot.values) indices[slot] ?? 0,
-      ]);
+  int get hashCode =>
+      Object.hashAll([for (final slot in AvatarSlot.values) this[slot].id]);
 }
