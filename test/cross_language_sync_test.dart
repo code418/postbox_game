@@ -40,6 +40,7 @@ import 'package:postbox_game/app_preferences.dart';
 import 'package:postbox_game/deep_links.dart';
 import 'package:postbox_game/monarch_info.dart';
 import 'package:postbox_game/remote_config_service.dart';
+import 'package:postbox_game/services/notification_taps.dart';
 import 'package:postbox_game/services/google_id_token_channel.dart';
 import 'package:postbox_game/services/home_widget_service.dart';
 import 'package:postbox_game/unpacked/unpacked_stats.dart';
@@ -523,6 +524,29 @@ void main() {
         GoogleIdTokenChannel.providerConfiguration,
         'unknown',
       });
+    });
+  });
+
+  group('notification targets stay in sync', () {
+    // A name only one side knows makes a tap open the wrong screen silently.
+    test('NotificationTarget (Dart) == PUSH_TARGETS (TS)', () {
+      final ts = File('functions/src/_notifications.ts').readAsStringSync();
+      final body = RegExp(r'PUSH_TARGETS = \[([^\]]*)\]').firstMatch(ts);
+      expect(body, isNotNull, reason: 'PUSH_TARGETS not found');
+      final names = RegExp('"([^"]+)"')
+          .allMatches(body!.group(1)!)
+          .map((m) => m.group(1)!)
+          .toSet();
+      expect(names, NotificationTarget.values.map((t) => t.name).toSet());
+    });
+
+    test('every target but the recap is one of Home\'s tabs', () {
+      final home = File('lib/home.dart').readAsStringSync();
+      final tabs = RegExp(r'_tabNames = \[([^\]]*)\]').firstMatch(home)!;
+      for (final t in NotificationTarget.values) {
+        if (t == NotificationTarget.unpacked) continue;
+        expect(tabs.group(1), contains("'${t.name}'"));
+      }
     });
   });
 

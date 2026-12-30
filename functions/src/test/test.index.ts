@@ -3145,13 +3145,16 @@ import {
 
 describe("buildPushMessage", () => {
   it("carries the title, body and every token", () => {
-    const msg = buildPushMessage(["a", "b"], "Overtaken!", "Sam overtook you");
+    const msg = buildPushMessage(["a", "b"], "Overtaken!", "Sam overtook you", "scores");
     assert.deepStrictEqual(msg.tokens, ["a", "b"]);
     assert.deepStrictEqual(msg.notification, { title: "Overtaken!", body: "Sam overtook you" });
   });
   it("asks APNs for the default sound (iOS alerts are silent without one)", () => {
-    const msg = buildPushMessage(["a"], "t", "b");
+    const msg = buildPushMessage(["a"], "t", "b", "claim");
     assert.strictEqual(msg.apns?.payload?.aps?.sound, "default");
+  });
+  it("tells the app which screen a tap opens", () => {
+    assert.deepStrictEqual(buildPushMessage(["a"], "t", "b", "friends").data, { target: "friends" });
   });
 });
 
@@ -5676,16 +5679,18 @@ describe("sendStreakReminders", () => {
 
   it("sends to eligible recipients and skips opted-out ones", async () => {
     const sent: string[] = [];
+    const targets = new Set<string>();
     const count = await sendStreakReminders(
       [
         recipient("u1", 5),
         recipient("u2", 2, { streakReminder: false }),
         recipient("u3", 8, { streakReminder: true }),
       ],
-      async (uid) => { sent.push(uid); }
+      async (uid, _title, _body, target) => { sent.push(uid); targets.add(target); }
     );
     assert.strictEqual(count, 2);
     assert.deepStrictEqual(sent.sort(), ["u1", "u3"]);
+    assert.deepStrictEqual([...targets], ["claim"]);
   });
 
   it("continues past a failing send (allSettled)", async () => {

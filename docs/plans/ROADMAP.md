@@ -855,6 +855,8 @@ The invite link is only offered on the Friends tab. Offer "Invite a friend" on t
 
 ### Notification taps open the right screen  (new)
 
+> Built. Challenges add their own target when they ship.
+
 Nothing in `lib/` handles a tapped notification, so every push opens the default tab. Send a destination with each push and route it: friend and overtake pushes to Friends or the leaderboard, streak and first-week pushes to Claim, a challenge to that challenge. Cover a cold start as well as a backgrounded app, and hold the destination until sign-in, as invite links do.
 
 ### Invite codes that survive install  (new)
