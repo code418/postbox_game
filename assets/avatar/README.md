@@ -13,6 +13,18 @@ Redraw any of them by hand and save over the file.
 Then run `flutter test test/avatar`, which says what's wrong if the app can't
 use a file.
 
+## Before and after launch
+
+A saved avatar is only a list of part names, and the drawings ship inside the
+app. So saving over a file changes the face of every player already using that
+part, once they update.
+
+- **Before the first release with avatars** (app or web): redraw anything.
+- **After it, small fixes** that keep the same look: save over the file.
+- **After it, a new design:** add it as a new part (see the end of this guide)
+  and leave the old one in place. Players on older versions see that slot's
+  first option, such as "No Hat", until they update.
+
 ## The canvas
 
 Every file is 200 x 200 with `viewBox="0 0 200 200"`, and the parts are laid on
