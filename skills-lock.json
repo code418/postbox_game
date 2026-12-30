@@ -5,7 +5,7 @@
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "jetpack-compose/adaptive/SKILL.md",
-      "computedHash": "3eeafcec00278c9abb3dd45470ae1ca1593d64fe1d9f83612e4535d0be93e460"
+      "computedHash": "11a2120dcf71347508f8b3e2b3a6edcda8a37131a859e9712e21c7569abc41fa"
     },
     "ai-seo": {
       "source": "coreyhaines31/marketingskills",
@@ -17,7 +17,7 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/analytics/SKILL.md",
-      "computedHash": "1497b8680b087d1b7790e727d60061c8d53ae743d28022915dd58b193b816067"
+      "computedHash": "335fc5d10251174b2b0f95df2c0a8c12712eedbb56fbc4e6fb696c5d07fc9163"
     },
     "android-intent-security": {
       "source": "android/skills",
@@ -35,7 +35,7 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/attribution/SKILL.md",
-      "computedHash": "40c6dd2822c21307a84833c5d1d37f5e88d14d613b208baf51f5e6adc41b0027"
+      "computedHash": "baead92f93fb0be7000ec795bf42bf0e9d528e93b2eb5c5b039ce0a5f784971d"
     },
     "code-documenter": {
       "source": "jeffallan/claude-skills",
@@ -317,7 +317,7 @@
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "jetpack-compose/migration/migrate-xml-views-to-jetpack-compose/SKILL.md",
-      "computedHash": "71f24b13ce5f2914689d51754efc14548aed8007cf80f87536575b3c350c1536"
+      "computedHash": "dd576ddadcf61b9ca0f6b204dc11b13a0c6dafd58e9c00eca63cc2894134c7b8"
     },
     "onboarding": {
       "source": "coreyhaines31/marketingskills",
@@ -353,13 +353,13 @@
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "performance/r8-analyzer/SKILL.md",
-      "computedHash": "247c06514ca6f24c820d708dd3400c9caa572c5d2c612aaff9e43dc1d676e882"
+      "computedHash": "e361577b9c3b11e02ac30a86469701fb796df61ed9fb0d98f1da6374b690ca7d"
     },
     "schema": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/schema/SKILL.md",
-      "computedHash": "bbc2f865dd2802842b541a3119a34961910c087a2bed4011f9922f618ff1d67b"
+      "computedHash": "7e8231cda66fd47434051455013e1906ac39573ebd4c70be7e4ba8c7b404f6ca"
     },
     "secure-code-guardian": {
       "source": "jeffallan/claude-skills",
@@ -411,7 +411,7 @@
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "testing/testing-setup/SKILL.md",
-      "computedHash": "07ab3119c9e0a998c4a4825aa1e6af39847853f91e2e94e8be5895e3fe4b90f0"
+      "computedHash": "72168a82ca847092b5331a69a714ee8fa517d4b23bc3566a75c7bdb04995e63d"
     },
     "typescript-pro": {
       "source": "jeffallan/claude-skills",
@@ -424,7 +424,7 @@
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "wear/wear-compose-m3/SKILL.md",
-      "computedHash": "bad3237c34e343feac232ff269b98fbcb22ae80e0fe549a3cc5861d20d442d85"
+      "computedHash": "ecb2405351b925ff60c36db573a90fc85fe4aa61a0f05c3f073a30d065a6d506"
     }
   }
 }
