@@ -6,12 +6,11 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' show UserMetadata;
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:postbox_game/deep_links.dart';
-import 'package:postbox_game/friends_screen.dart';
 import 'package:postbox_game/james_messages.dart';
 import 'package:postbox_game/login/bloc/login_bloc.dart';
 import 'package:postbox_game/notification_service.dart';
@@ -22,6 +21,7 @@ import 'package:postbox_game/services/pending_invite_store.dart';
 import 'package:postbox_game/services/review_prompt_service.dart';
 import 'package:postbox_game/theme.dart';
 import 'package:postbox_game/widgets/share_card.dart';
+import 'package:postbox_game/services/invite_share.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The growth loop from docs/marketing-plan.md: invite codes and links,

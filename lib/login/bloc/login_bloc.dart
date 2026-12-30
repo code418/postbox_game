@@ -129,6 +129,13 @@ class LoginBloc extends Bloc<LoginEvent, LoginState> {
 
   static String _mapFirebaseError(String code) {
     switch (code) {
+      // Signed in with Google or Apple, but the email already belongs to an
+      // account made another way, and Firebase allows one account per email.
+      // Retrying can't help, so say what will. Not an enumeration leak: the
+      // provider has just proved the player owns this address.
+      case 'account-exists-with-different-credential':
+        return 'That email already has an account. Sign in the way you did '
+            'the first time: Google, Apple, or email and password.';
       // user-not-found and wrong-password are merged into the same generic
       // message as invalid-credential to avoid leaking which emails have
       // accounts (enumeration attack surface). Newer Firebase Auth with
@@ -138,7 +145,10 @@ class LoginBloc extends Bloc<LoginEvent, LoginState> {
       case 'user-not-found':
       case 'wrong-password':
       case 'invalid-credential':
-        return 'Email or password is incorrect.';
+        // A Google or Apple account has no password, so trying one lands
+        // here too, and Firebase won't say which it was.
+        return 'Email or password is incorrect. If you joined with Google '
+            'or Apple, use that button instead.';
       case 'invalid-email':
         return 'That email address isn\'t valid.';
       case 'user-disabled':
