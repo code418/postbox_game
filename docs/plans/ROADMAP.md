@@ -109,9 +109,8 @@ a feature, so none of them blocks v1.7. The first three were checked on
   manifest flag. The runtime toggle is persisted by the SDK, so the exposure is
   probably limited to first launch. Confirm, then add the key or drop the item.
 - **Sign in with Apple follow-ups** (from v1.6):
-  - No account-linking policy: nothing in `lib/` handles
-    `account-exists-with-different-credential`, which three providers make
-    routine. A clear message is now a v1.7 item.
+  - Accounts aren't linked automatically. A second provider on an existing
+    email gets a clear message (v1.7).
   - Apple token revocation on deletion is best-effort. Only the native iOS
     flow yields the authorisation code, and revocation needs the provider's
     OAuth code-flow keys in the Firebase console. Confirm those are set.
@@ -823,7 +822,7 @@ callables, so until this is wired the iOS build cannot successfully call `startS
 
 > **Status (2026-12-30)**: re-planned to put recruitment first. **#113** (Postie
 > avatars) was rebased and reviewed on 30 Dec and is still unmerged; **#249**
-> (postbox links) is a draft; nothing else has started. January is the biggest
+> (postbox links) is a draft; the other six items each have an open PR. January is the biggest
 > recruitment window in the marketing plan, so ship this in small app releases,
 > starting with the invite prompt and notification taps, rather than waiting for
 > all of it.
@@ -866,6 +865,8 @@ The invite page already puts the code in the Play Store link's `referrer`; the A
 A public page per postbox, links into the claim flow, and an opt-in QR code on share cards. It gives people without the app something worth opening. Constraints and deploy order are under [Open drafts](#open-drafts-and-exploration-no-release-commitment). Test end to end on a real Android phone and iPhone first.
 
 ### Clear message for an existing email  (from v1.6)
+
+> Built: phone, registration and watch. Automatic linking is still out.
 
 Signing in with a second provider on an email that already has an account fails with `account-exists-with-different-credential`, which nothing handles. Say plainly that the email already uses another sign-in method and ask the player to use that one. Automatic linking can wait.
 

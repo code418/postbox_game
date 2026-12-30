@@ -62,6 +62,8 @@ class _WearLoginScreenState extends State<WearLoginScreen> {
           'too-many-requests' => 'Too many tries. Wait a moment.',
           'user-disabled' => 'Account disabled',
           'operation-not-allowed' => 'Sign-in not enabled',
+          'account-exists-with-different-credential' =>
+            'Email uses another sign-in',
           _ => 'Sign-in failed',
         };
       });
