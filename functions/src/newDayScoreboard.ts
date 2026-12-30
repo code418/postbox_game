@@ -8,6 +8,7 @@ import {
   getMonthStart,
   getPeriodKey,
   LeaderboardEntry,
+  sanitiseAvatar,
 } from "./_leaderboardUtils";
 import { DELETED_UID } from "./_accountDeletion";
 
@@ -79,7 +80,7 @@ export async function rebuildPeriodLeaderboard(
     const displayName =
       (data?.displayName as string | undefined) ??
       `Player_${uid.slice(0, 6)}`;
-    const avatar = data?.avatar as Record<string, number> | undefined;
+    const avatar = sanitiseAvatar(data?.avatar);
     entries.push({ uid, displayName, points: pts, ...(avatar ? { avatar } : {}) });
   }
 

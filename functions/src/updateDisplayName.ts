@@ -3,7 +3,7 @@ import { monitorAppCheck } from "./_appCheck";
 import * as admin from "firebase-admin";
 import * as functions from "firebase-functions";
 import { getTodayLondon } from "./_dateUtils";
-import { updateUserLeaderboards, mergeLifetimeEntries, LifetimeLeaderboardEntry } from "./_leaderboardUtils";
+import { updateUserLeaderboards, mergeLifetimeEntries, sanitiseAvatar, AvatarMap, LifetimeLeaderboardEntry } from "./_leaderboardUtils";
 import {
   containsProfanity,
   MIN_DISPLAY_NAME_CHARS,
@@ -82,12 +82,14 @@ export const updateDisplayName = functions.https.onCall(async (request) => {
   // Look up the user's avatar so the leaderboard refresh carries it through
   // alongside the new display name; otherwise a name change would strip avatar
   // from period entries until the user's next claim rewrote them.
-  const userSnapForAvatar = await admin.firestore()
-    .collection("users")
-    .doc(uid)
-    .get();
-  const avatarForLeaderboard =
-    userSnapForAvatar.data()?.avatar as Record<string, number> | undefined;
+  // Non-fatal like every step here: the name has already changed.
+  let avatarForLeaderboard: AvatarMap | undefined;
+  try {
+    const userSnap = await admin.firestore().collection("users").doc(uid).get();
+    avatarForLeaderboard = sanitiseAvatar(userSnap.data()?.avatar);
+  } catch (err) {
+    console.error("avatar lookup failed (non-fatal):", err);
+  }
   await updateUserLeaderboards(uid, name, today, admin.firestore(), avatarForLeaderboard);
 
   // Read user doc and update lifetime leaderboard atomically in one transaction
@@ -106,7 +108,7 @@ export const updateDisplayName = functions.https.onCall(async (request) => {
       const uniquePostboxesClaimed = ((d.uniquePostboxesClaimed as number | undefined) ?? 0);
       const lifetimePoints = ((d.lifetimePoints as number | undefined) ?? 0);
       const existing = (lifetimeSnap.data()?.entries ?? []) as LifetimeLeaderboardEntry[];
-      const avatarInTx = (d.avatar as Record<string, number> | undefined) ?? avatarForLeaderboard;
+      const avatarInTx = sanitiseAvatar(d.avatar);
       const updated = mergeLifetimeEntries(existing, uid, name, uniquePostboxesClaimed, lifetimePoints, 100, avatarInTx);
       tx.set(lifetimeRef, { periodKey: "lifetime", entries: updated }, { merge: false });
     });

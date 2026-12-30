@@ -30,10 +30,32 @@ export function getPeriodKey(name: string, startDate: string): string {
   return `month:${startDate.slice(0, 7)}`;
 }
 
-/** A user's avatar config — small map of {slotKey: optionIndex}. Embedded in
- *  leaderboard entries so the global tab can render player avatars without an
- *  N+1 read of users/{uid}. Schema mirrors `lib/avatar/avatar_config.dart`. */
-export type AvatarMap = Record<string, number>;
+/** A user's avatar: {slot: part id}. Embedded in leaderboard entries so the
+ *  global tab can draw avatars without reading every users/{uid}. */
+export type AvatarMap = Record<string, string>;
+
+/** Avatar slots. Keep in step with AvatarSlot in lib/avatar/avatar_config.dart
+ *  and validAvatar in firestore.rules (pinned by cross_language_sync_test). */
+export const AVATAR_SLOTS = [
+  "bg", "skin", "head", "hair", "hairColor",
+  "eyes", "nose", "facial", "glasses", "hat",
+] as const;
+
+/**
+ * The storable part of a client-written `users/{uid}.avatar`: known slots with
+ * short plain ids, or undefined when there are none. Leaderboard documents are
+ * shared, so nothing a player writes goes into one unchecked. Part ids are not
+ * checked against the catalogue, so new art needs no functions deploy.
+ */
+export function sanitiseAvatar(raw: unknown): AvatarMap | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const out: AvatarMap = {};
+  for (const slot of AVATAR_SLOTS) {
+    const id = (raw as Record<string, unknown>)[slot];
+    if (typeof id === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(id)) out[slot] = id;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 
 export interface LeaderboardEntry {
   uid: string;

@@ -13,7 +13,7 @@ import * as functions from "firebase-functions";
 import { getGameConfig, resolvePointsForMonarch } from "./_config";
 import { getTodayLondon } from "./_dateUtils";
 import { lookupPostboxes, getLatLng } from "./_lookupPostboxes";
-import { updateUserLeaderboards, mergeLifetimeEntries, LifetimeLeaderboardEntry, AvatarMap, getWeekStart, getMonthStart, countySlug } from "./_leaderboardUtils";
+import { updateUserLeaderboards, mergeLifetimeEntries, LifetimeLeaderboardEntry, sanitiseAvatar, getWeekStart, getMonthStart, countySlug } from "./_leaderboardUtils";
 import { computeNewStreak, streakFromClaimDays } from "./_streakUtils";
 import { notifyFriendsFirstClaim, notifyFriendOvertake } from "./_notifications";
 import { checkNeighbourSpeeds, NeighbourPoint } from "./_travelSpeed";
@@ -334,7 +334,7 @@ export async function scoreClaimAt(
     const displayName =
       (userDoc.data()?.displayName as string | undefined) ||
       `Player_${userid.slice(0, 6)}`;
-    const userAvatar = userDoc.data()?.avatar as AvatarMap | undefined;
+    const userAvatar = sanitiseAvatar(userDoc.data()?.avatar);
 
     // Run the period leaderboard update and the uniqueness checks in parallel.
     // updateUserLeaderboards uses Promise.allSettled internally and never
@@ -418,7 +418,7 @@ export async function scoreClaimAt(
         // stale pre-fetched name when we write the lifetime entry below.
         const freshDisplayName =
           (d.displayName as string | undefined) || displayName;
-        const freshAvatar = (d.avatar as AvatarMap | undefined) ?? userAvatar;
+        const freshAvatar = sanitiseAvatar(d.avatar);
 
         // Streak resilience: the parallel streak tx is fire-and-forget and
         // can silently fail (its error is just logged). Detect the post-tx

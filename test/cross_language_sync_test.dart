@@ -36,6 +36,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:postbox_game/avatar/avatar_config.dart';
 import 'package:postbox_game/app_preferences.dart';
 import 'package:postbox_game/deep_links.dart';
 import 'package:postbox_game/monarch_info.dart';
@@ -776,6 +777,28 @@ void main() {
       expect(attempts, contains('"replay"'),
           reason: 'the replay path is what makes a client retry safe');
     });
+  });
+
+  test('avatar slots match in the app, the functions and the rules', () {
+    final slots = [for (final s in AvatarSlot.values) s.key];
+    List<String> ids(String text, String quote) =>
+        [for (final m in RegExp('$quote(\\w+)$quote').allMatches(text)) m[1]!];
+
+    final ts = File('functions/src/_leaderboardUtils.ts').readAsStringSync();
+    final server = RegExp(r'AVATAR_SLOTS = \[([^\]]*)\]').firstMatch(ts)![1]!;
+    expect(ids(server, '"'), unorderedEquals(slots));
+
+    final rules = File('firestore.rules').readAsStringSync();
+    final body = RegExp(r'function validAvatar\(avatar\) \{([^}]*)\}')
+        .firstMatch(rules)![1]!;
+    final allowed = RegExp(r'hasOnly\(\[([^\]]*)\]').firstMatch(body)![1]!;
+    expect(ids(allowed, "'"), unorderedEquals(slots));
+    // Each allowed key must also have its size checked.
+    final checked = [
+      for (final m in RegExp(r"shortId\(avatar, '(\w+)'\)").allMatches(body))
+        m[1]!
+    ];
+    expect(checked, unorderedEquals(slots));
   });
 
   group('every backend collection has an explicit firestore.rules block', () {

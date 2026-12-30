@@ -7,7 +7,7 @@ import {
   updateUserLeaderboards,
   mergeLifetimeEntries,
   LifetimeLeaderboardEntry,
-  AvatarMap,
+  sanitiseAvatar,
   getWeekStart,
   getMonthStart,
 } from "./_leaderboardUtils";
@@ -162,7 +162,7 @@ export async function recomputeUserAggregates(
     (userSnap.data()?.displayName as string | undefined) || `Player_${uid.slice(0, 6)}`;
   // Carry the player's avatar through, or rewriting their entries here would
   // strip it from the boards until their next claim.
-  const avatar = userSnap.data()?.avatar as AvatarMap | undefined;
+  const avatar = sanitiseAvatar(userSnap.data()?.avatar);
 
   // Re-derive maxDailyPoints from claims. A cypher correction can change the
   // best day's total (re-pointing dropped its sum below another day's), and
@@ -224,7 +224,7 @@ export async function recomputeUserAggregates(
       if (periodSums.monthlyPoints > 0) userUpdate.monthStart = monthStart;
       tx.set(userRef, userUpdate, { merge: true });
       const existing = (lSnap.data()?.entries ?? []) as LifetimeLeaderboardEntry[];
-      const freshAvatar = (uSnap.data()?.avatar as AvatarMap | undefined) ?? avatar;
+      const freshAvatar = sanitiseAvatar(uSnap.data()?.avatar);
       const updated = mergeLifetimeEntries(existing, uid, freshDisplayName, currentUnique, newLifetimePoints, 100, freshAvatar);
       tx.set(lifetimeRef, { periodKey: "lifetime", entries: updated }, { merge: false });
     });
