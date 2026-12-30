@@ -850,6 +850,10 @@ The invite link is only offered on the Friends tab. Offer "Invite a friend" on t
 
 ### First-week nudges  (new)
 
+> Built: `firstWeekNudge` (11:00 daily) and the guide's two lines.
+> The push has no flag and starts with the functions deploy, so deploy it only
+> once the app release with its Settings switch is live.
+
 - After the first claim, the guide says what to do next: the next cypher to look for, and that tomorrow starts a streak.
 - One push on day 2 and one on day 5 for new players who haven't claimed again, then stop. Give them a switch in Settings, and never send one on the same day as the streak reminder.
 - Pushes only reach players who allowed notifications, which the app asks after a first claim. Someone who signs up and never claims can only be helped in the app: a first-scan nudge after sign-in.

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -31,6 +32,12 @@ import 'package:postbox_game/unpacked/unpacked_banner.dart';
 import 'package:postbox_game/unpacked/unpacked_repository.dart';
 import 'package:postbox_game/unpacked/unpacked_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// Whether the player behind [userDoc] has never claimed a postbox. A missing
+/// doc is a brand-new account whose profile is still being created.
+@visibleForTesting
+bool hasNeverClaimed(Map<String, dynamic>? userDoc) =>
+    ((userDoc?['uniquePostboxesClaimed'] as num?)?.toInt() ?? 0) == 0;
 
 class Home extends StatefulWidget {
   const Home({
@@ -150,6 +157,34 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (mounted && isAdmin) setState(() => _isAdmin = true);
     });
     unawaited(_loadUnpacked());
+    unawaited(_nudgeFirstScan());
+  }
+
+  /// The account last checked by [_nudgeFirstScan] in this run of the app, so
+  /// a Home remount (a widget tap) doesn't repeat it.
+  static String? _firstScanCheckedFor;
+
+  /// Points a player who has never claimed at their first postbox. Pushes
+  /// can't reach them: the app only asks for notifications after a claim.
+  Future<void> _nudgeFirstScan() async {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null || uid == _firstScanCheckedFor) return;
+      _firstScanCheckedFor = uid;
+      // Server only: offline, a player this phone hasn't cached looks new.
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get(const GetOptions(source: Source.server));
+      if (!hasNeverClaimed(doc.data())) return;
+      // Let the screen settle before the guide pipes up.
+      await Future<void>.delayed(const Duration(seconds: 3));
+      if (mounted) {
+        _jamesController.show(JamesMessages.firstScanNudge.resolve());
+      }
+    } catch (_) {
+      // Only a nudge.
+    }
   }
 
   /// Offers the annual recap (menu entry + a once-per-year James nudge) when
