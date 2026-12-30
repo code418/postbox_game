@@ -33,6 +33,7 @@ import 'package:postbox_game/theme.dart';
 import 'package:postbox_game/widgets/postbox_map.dart';
 import 'package:postbox_game/widgets/postbox_marker.dart';
 import 'package:postbox_game/widgets/quiz_helpers.dart';
+import 'package:postbox_game/widgets/invite_prompt.dart';
 import 'package:postbox_game/widgets/share_card.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1114,6 +1115,15 @@ class _ClaimQuizSheetState extends State<ClaimQuizSheet>
     ));
   }
 
+  /// The signed-in player, when this claim is a moment to invite a friend.
+  String? get _inviteUid => isInviteMoment(
+        claimedCount: _claimedCount,
+        pointsEarned: _pointsEarned,
+        streakMilestone: _streakMilestone,
+      )
+          ? FirebaseAuth.instance.currentUser?.uid
+          : null;
+
   Widget _buildAllClaimedBanner(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -1852,6 +1862,10 @@ class _ClaimQuizSheetState extends State<ClaimQuizSheet>
                         ? 'Share your $_streakAfterClaim-day streak'
                         : 'Share this find'),
                   ),
+                  if (_inviteUid case final uid?) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    InvitePrompt(uid: uid),
+                  ],
                 ],
               ),
             ),
