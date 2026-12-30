@@ -43,6 +43,7 @@ class UnpackedStats {
     this.topFriendsDays = 0,
     this.topEveryoneDays = 0,
     this.complete = false,
+    this.awardEveryone = false,
     this.longestStreakStart,
     this.longestStreakEnd,
     this.rarestDate,
@@ -142,6 +143,11 @@ class UnpackedStats {
   /// second-class posting day); false for an early admin build.
   final bool complete;
 
+  /// True when the server judged this player's Mike H Award against every
+  /// player rather than their friends (`awardField: "everyone"`): the
+  /// award's namesake, who has no friends in the app.
+  final bool awardEveryone;
+
   /// Server's key for a plain/unknown cypher.
   static const String serverPlainKey = 'NONE';
 
@@ -238,6 +244,7 @@ class UnpackedStats {
       topFriendsDays: _int(_map(m['topScorerDays'])['friends']),
       topEveryoneDays: _int(_map(m['topScorerDays'])['everyone']),
       complete: m['complete'] == true,
+      awardEveryone: m['awardField'] == 'everyone',
       longestStreakStart: _str(streak['start']),
       longestStreakEnd: _str(streak['end']),
       rarestDate: _str(rarest['dailyDate']),
@@ -460,6 +467,13 @@ String countyDisplayName(String name) =>
 /// where the dates would crowd the text.
 String cypherShortName(String key) => (MonarchInfo.labels[key] ?? key)
     .replaceFirst(RegExp(r'\s*\(\d[^)]*\)$'), '');
+
+/// [cypherShortName] without a "(… only)" availability note: "Scottish
+/// Crown", not "Scottish Crown (Scotland only)". For the share image, where
+/// the note is no use and the long value would have to shrink. "George
+/// (generic)" keeps its bracket, which is part of the name.
+String cypherBareName(String key) =>
+    cypherShortName(key).replaceFirst(RegExp(r'\s*\([^)]*\bonly\)$'), '');
 
 /// Which recap year is current on [todayLondon]: this year in December, last
 /// year during January. Mirrors `unpackedYearFor` in functions/src/_unpacked.ts.

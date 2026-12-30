@@ -49,7 +49,7 @@ class WearPostboxGame extends StatefulWidget {
 }
 
 class _WearPostboxGameState extends State<WearPostboxGame> {
-  final UserRepository _userRepository = UserRepository();
+  final UserRepository _userRepository = UserRepository(isWatch: true);
   final HomeWidgetService _homeWidget = HomeWidgetService();
   StreamSubscription<Uri?>? _clickSub;
 

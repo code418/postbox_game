@@ -1,53 +1,55 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
     "adaptive": {
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "jetpack-compose/adaptive/SKILL.md",
-      "computedHash": "89229c5c52ba1bc62d63d813592ae5ae9c4f43bde4c5ba174e595cb9d019101a"
+      "computedHash": "3eeafcec00278c9abb3dd45470ae1ca1593d64fe1d9f83612e4535d0be93e460"
     },
     "ai-seo": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/ai-seo/SKILL.md",
-      "computedHash": "81e3ca23046b304c2785c0a7f58d5d194c85e6b9dc17cc3461b1d555d8660bce"
+      "computedHash": "f908c1ae3fc6c8774d3f01db2d3e9ab7037ce2c552fe01cfc1fec35a5a9f10c6"
     },
     "analytics": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/analytics/SKILL.md",
-      "computedHash": "a9bdb773c715ccdd3f63b73346ded508470373c896a0896958b79148e2ced3f9"
+      "computedHash": "1497b8680b087d1b7790e727d60061c8d53ae743d28022915dd58b193b816067"
     },
     "android-intent-security": {
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "security/android-intent-security/SKILL.md",
-      "computedHash": "044ee71b08d6f9bcb769b60f8084bf8978f98b01e549c683e05fcf93b4e832e7"
+      "computedHash": "fd9192e95368a60a04f2d057ee7aee4c92244cd1889413a1fd433b457cfc7f99"
     },
     "aso": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/aso/SKILL.md",
-      "computedHash": "8018452f570de51ab1a2d339dc82a0af5846033dc9904206e0e1f85b1b61885b"
+      "computedHash": "d11d991eb3cb6d45e47ebbdbcbce54115970d77a46765ddfabd3386b1a88d4bc"
     },
     "attribution": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/attribution/SKILL.md",
-      "computedHash": "3d46749c78f9bf8a5633258ab4de484653cc2cc8f3ec87b3e98bcb5a24ffe64b"
+      "computedHash": "40c6dd2822c21307a84833c5d1d37f5e88d14d613b208baf51f5e6adc41b0027"
     },
     "code-documenter": {
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/code-documenter/SKILL.md",
-      "computedHash": "67bce9252816a85b3a00d68bc200fb823d9db9387b7e8d622fdabb0b31872c72"
+      "computedHash": "754d31e0ca085d66112ba9e22e649044018fabb74e8a48fdec0d3c00ecd5e684",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "code-reviewer": {
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/code-reviewer/SKILL.md",
-      "computedHash": "3fd9082cd005b58bd5e7adb981615f7ddaeae6e9043988b80bc55df58f3e05f0"
+      "computedHash": "022b0f910d898f56f85a4f18dfbd80283e1bf2f874129f06a6680ccc59427652",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "community-marketing": {
       "source": "coreyhaines31/marketingskills",
@@ -59,13 +61,13 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/competitor-profiling/SKILL.md",
-      "computedHash": "f7f487c836f3fc9928943e5da1b67829dea6d6ac38506c278d121303599b93d2"
+      "computedHash": "09052589a99ce8b73eaa6ca90c30591f8e341b65e9e3a472ff08ea893d756738"
     },
     "competitors": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/competitors/SKILL.md",
-      "computedHash": "9c7d83a8883f1a9c6c74947065fed131006ebe19e36096123921a1e8899ad75b"
+      "computedHash": "57c7563511c6738dbd6e22f6ce4428b6aa9b0a8cbb8017fb43b62829f2b3e39b"
     },
     "dart-add-unit-test": {
       "source": "flutter/agent-plugins",
@@ -161,7 +163,8 @@
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/debugging-wizard/SKILL.md",
-      "computedHash": "8f15aa7a42a762eb2007fac4dfd26775b2bdc4857caac48fe992c7da0ed5a3ef"
+      "computedHash": "99ad38c8c821a943afe977a543b620fdb4246ea982a7d9e6f6816dd8ee23e346",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "edge-to-edge": {
       "source": "android/skills",
@@ -173,19 +176,19 @@
       "source": "flutter/agent-plugins",
       "sourceType": "github",
       "skillPath": "skills/flutter-add-integration-test/SKILL.md",
-      "computedHash": "9ead37fef54371fed6ad07a9ba3de7a908135a0867b05baf74c28b7095343999"
+      "computedHash": "9dbca3dc92418bd7f952275f4a9f25cd58d838780aeac02fb275b7bc13f722ea"
     },
     "flutter-add-widget-preview": {
       "source": "flutter/agent-plugins",
       "sourceType": "github",
       "skillPath": "skills/flutter-add-widget-preview/SKILL.md",
-      "computedHash": "5569e0b4a29ac21e1c663751a1d73364be2f63237a88d013733f655797a152bd"
+      "computedHash": "7ad721474cc459e68a49d41f0faf6b5d100249e6a2a0d89c50d3f3f3f372e0dc"
     },
     "flutter-add-widget-test": {
       "source": "flutter/agent-plugins",
       "sourceType": "github",
       "skillPath": "skills/flutter-add-widget-test/SKILL.md",
-      "computedHash": "c4f263c59cfe331ef42dba2aa81e25142aa4f7284518907c6b847e04502676b0"
+      "computedHash": "2e7f9dc97dabca0c327558e000b80b0a5d67f2119951db863dd89b868ddaa50f"
     },
     "flutter-apply-architecture-best-practices": {
       "source": "flutter/agent-plugins",
@@ -197,13 +200,14 @@
       "source": "flutter/agent-plugins",
       "sourceType": "github",
       "skillPath": "skills/flutter-build-responsive-layout/SKILL.md",
-      "computedHash": "f762ea2ee83d4f1f35d9093b41d2520dd024ab80c9539d4860b9ae7f2a4dc6a0"
+      "computedHash": "c70d0e28e08c7995e2c4bcdd9036145829bfbc8307f951ffde2c7df87fde00e8"
     },
     "flutter-expert": {
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/flutter-expert/SKILL.md",
-      "computedHash": "6c4f8b042b46d775208d7761d801f18beb34bec9f890abe60a12430234417245"
+      "computedHash": "19d7968479d99a0240f7a400ca3d53157ed55960c1cf5dfbece6fb25a4c810f5",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "flutter-fix-layout-issues": {
       "source": "flutter/agent-plugins",
@@ -221,19 +225,19 @@
       "source": "flutter/agent-plugins",
       "sourceType": "github",
       "skillPath": "skills/flutter-setup-declarative-routing/SKILL.md",
-      "computedHash": "2341440c8bce0f176663695eaa71f9f7d7c967772a1dcd0d833c9778504b227e"
+      "computedHash": "76e87edd2c09e576b66e828961a3869140823a8f4304d997f85df3ae8b74c1e1"
     },
     "flutter-setup-localization": {
       "source": "flutter/agent-plugins",
       "sourceType": "github",
       "skillPath": "skills/flutter-setup-localization/SKILL.md",
-      "computedHash": "671bf254ca8f3172b6bda5287d9e756e9fd5b49165a815f710c5b707ebaa38f8"
+      "computedHash": "af704c46d1ac452774214f4f7024b0f74c6dd0bdc8a271e91d3ebdab0c7d059e"
     },
     "flutter-use-http-package": {
       "source": "flutter/agent-plugins",
       "sourceType": "github",
       "skillPath": "skills/flutter-use-http-package/SKILL.md",
-      "computedHash": "17efcf4da9933afaf9c1d41940bd6b92f1ae73dcae4bf6c59cfe24f7e487ee9f"
+      "computedHash": "66aa6c6281135bd89204092e72b8748bdf112c32bb13694eab7a94d536d129d3"
     },
     "free-tools": {
       "source": "coreyhaines31/marketingskills",
@@ -251,37 +255,39 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/image/SKILL.md",
-      "computedHash": "5ed5516900a5bc1f148d1bd6a710db74c9b32afea8ccf3650cce3e2ed7735799"
+      "computedHash": "87f5d2ddc51bc3b11fb7c40c6ea535602bc51633f5c00bcf7152519a13434d49"
     },
     "influencer-marketing": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/influencer-marketing/SKILL.md",
-      "computedHash": "7f93fe66e8011cf4146f59fee63f01dd8c7e9f45021583c5f807ecfd46f853a4"
+      "computedHash": "e4a776744d44bc2a765b265edfae8c2fc01f395fb9b8bedcd222996c122e8d6c"
     },
     "javascript-pro": {
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/javascript-pro/SKILL.md",
-      "computedHash": "56a5b700d1a755a90dcb6b5a53b748ed68e5f569238aaa1dd7b354504e54783c"
+      "computedHash": "568f43105bbeeb0091af272bffca7ee278ba6fdbfd710f0aee0f7dfbbe5b73cf",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "kotlin-specialist": {
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/kotlin-specialist/SKILL.md",
-      "computedHash": "708b9ecdef50aa46582eba4efefef66129905e732704cbb59e74c3779f1ca522"
+      "computedHash": "b5ce6a4e46a3d24bcf396a4497753592e45a0f328c299b4b6d44bb909a15cc09",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "launch": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/launch/SKILL.md",
-      "computedHash": "e9c638d8c24b8493344055217b36da2f72a3f292d1ba28ca624550dee186dd44"
+      "computedHash": "80e1bbf108234d6d194c2fa0281902badf13055ba191cab59e189063eb648e4f"
     },
     "marketing-council": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/marketing-council/SKILL.md",
-      "computedHash": "2010e38f7702aa314b5827d2bb2c2eb772bd359b91b72866d1fe2ab0fa4fb7a3"
+      "computedHash": "b5115260c6df6ed85f097e9a8fc3ff873de986d004bd2776d14828ffc7eeb859"
     },
     "marketing-ideas": {
       "source": "coreyhaines31/marketingskills",
@@ -293,13 +299,13 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/marketing-loops/SKILL.md",
-      "computedHash": "bab36e4395942cc5d7407db8f4389b89988f8b72e59d473d25d2f4b5b9a06833"
+      "computedHash": "f0a07cd1275e89a37f203be1f03c7fb63ea2337ff6a8612350d66ac21047b1c9"
     },
     "marketing-plan": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/marketing-plan/SKILL.md",
-      "computedHash": "0a3a756d6a79fe3bda10b7bed5b7608e5e5ca206e0a8703724b2d326ad43c456"
+      "computedHash": "c04846fa79af4de72f9b33e2f5ff6a27ec0c40478c3c878e767a014ff838007f"
     },
     "marketing-psychology": {
       "source": "coreyhaines31/marketingskills",
@@ -311,13 +317,13 @@
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "jetpack-compose/migration/migrate-xml-views-to-jetpack-compose/SKILL.md",
-      "computedHash": "200c79a96b4d3e4fe3d221eb69eca029ed71213a5579a1e11458ccb70a91f1ce"
+      "computedHash": "71f24b13ce5f2914689d51754efc14548aed8007cf80f87536575b3c350c1536"
     },
     "onboarding": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/onboarding/SKILL.md",
-      "computedHash": "df5d1ab50f654444dd97164abb7567f411e47943dd94e908db07050584823dbf"
+      "computedHash": "a68cb211414e4275cab13af213b2883eb0a71387d20cb6899c2f3302a60e9df9"
     },
     "popups": {
       "source": "coreyhaines31/marketingskills",
@@ -329,7 +335,7 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/product-marketing/SKILL.md",
-      "computedHash": "f340b9b102a2fbfdc107f9a899c22d4a81fc691a1e98d45ea97b3771d7171bea"
+      "computedHash": "b722a5e74c41891f002d871a14c4e1b2f33255bc5e68fed773a9db442383a6b9"
     },
     "programmatic-seo": {
       "source": "coreyhaines31/marketingskills",
@@ -341,13 +347,13 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/public-relations/SKILL.md",
-      "computedHash": "da3f79720d33402ecd6c12770d29d69b11608bfd7b58b39b466f05d1d86019ef"
+      "computedHash": "cfbd0e93517352ccd3c572d44775842b9a2eb187dcccfa8fb186893d7b461bc9"
     },
     "r8-analyzer": {
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "performance/r8-analyzer/SKILL.md",
-      "computedHash": "9d66c1e7318fd388d7aa955c4f8ad4aef734d5f381cf6461d7350910efe19541"
+      "computedHash": "247c06514ca6f24c820d708dd3400c9caa572c5d2c612aaff9e43dc1d676e882"
     },
     "schema": {
       "source": "coreyhaines31/marketingskills",
@@ -359,61 +365,66 @@
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/secure-code-guardian/SKILL.md",
-      "computedHash": "c6cc420f7dede6f5845e68a053844cb4cca7f33be08b4fd256f5259a5c2725a4"
+      "computedHash": "ac1090f8246bcf19fa7049b32c3f895bdfb89b096a6e7f52a6cec3eaf83453f8",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "security-reviewer": {
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/security-reviewer/SKILL.md",
-      "computedHash": "03911232e1ab28f56961cf8febc901963bf2a5f2e0fb459eab97cd77226ac833"
+      "computedHash": "fc24b5c29d6693b0c6bb792a5b0d47c29190d7eb584ef6909e6a28bba00274bb",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "seo-audit": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/seo-audit/SKILL.md",
-      "computedHash": "cd08d973fac6cc9f7ece60aed59b2e86c89548fbb2bd69c5ee1c1a503b747ade"
+      "computedHash": "e41b8686a67b7d9ea421b25daf2b426882cfae3825908d18cc2829cbfdb35474"
     },
     "signup": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/signup/SKILL.md",
-      "computedHash": "f129b169719a32f16c4a0930dcf7b18a7d2650a94fbb794354db97e5f7a005db"
+      "computedHash": "e44616249cf0b198c40f0b241d6a22c2c96bfd70e25dbc067bb88910333f321b"
     },
     "social": {
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github",
       "skillPath": "skills/social/SKILL.md",
-      "computedHash": "8e46155b4f645d4932c941bbba972d5e3727b23d18e1a7b483328a916f0fa66f"
+      "computedHash": "a1d097ba1cab219ebf706b66c1358d21e28abf497d22d3129e82f3029992e021"
     },
     "swift-expert": {
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/swift-expert/SKILL.md",
-      "computedHash": "ade497fde50b3ac04ad7012e0b5717c255a31b85c4b3ff70acf604fb380c9ed9"
+      "computedHash": "320224c70672c2f582ff8d9c8f656598a97b6968a0f55fff906ae740af4dce48",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "test-master": {
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/test-master/SKILL.md",
-      "computedHash": "1cdb7ad7559606d4b322eb4365a67f2db0ed704bf8c79b3e7fc90f7da7572bac"
+      "computedHash": "4f87c32c9769214be5bfaf54a0fb880b65c5a3e1996afa288fa3426414cf1ac3",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "testing-setup": {
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "testing/testing-setup/SKILL.md",
-      "computedHash": "b1550b3eea39fd30769d09337ca47595c9be4fbab6605116b70aa99b08e9df26"
+      "computedHash": "07ab3119c9e0a998c4a4825aa1e6af39847853f91e2e94e8be5895e3fe4b90f0"
     },
     "typescript-pro": {
       "source": "jeffallan/claude-skills",
       "sourceType": "github",
       "skillPath": "skills/typescript-pro/SKILL.md",
-      "computedHash": "6751e2000c6359db46852d754d4bc246061ac05229e8a9b95a5ec0667a053834"
+      "computedHash": "fe899357ff4715b37942c73cc54a0789ee701ff25d8c7fbca9d58a13d38eed81",
+      "commit": "67c1961b180dc92cf08983344627109e983e8f51"
     },
     "wear-compose-m3": {
       "source": "android/skills",
       "sourceType": "github",
       "skillPath": "wear/wear-compose-m3/SKILL.md",
-      "computedHash": "168eebf0d52ca20db9c6904720802f4c95afc96a4f312e9055c7bdf38a049d64"
+      "computedHash": "bad3237c34e343feac232ff269b98fbcb22ae80e0fe549a3cc5861d20d442d85"
     }
   }
 }

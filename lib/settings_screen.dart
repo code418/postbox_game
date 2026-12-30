@@ -56,6 +56,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     'friendOvertakes': true,
     'addedAsFriend': true,
     'streakReminder': true,
+    'firstWeek': true,
     'unpackedReady': true,
   };
   bool _notifPrefsLoaded = false;
@@ -253,6 +254,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             'friendOvertakes': raw['friendOvertakes'] as bool? ?? true,
             'addedAsFriend': raw['addedAsFriend'] as bool? ?? true,
             'streakReminder': raw['streakReminder'] as bool? ?? true,
+            'firstWeek': raw['firstWeek'] as bool? ?? true,
             'unpackedReady': raw['unpackedReady'] as bool? ?? true,
           };
         }
@@ -966,6 +968,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                   'An evening nudge to claim before you lose your daily streak'),
               value: _notifPrefs['streakReminder']!,
               onChanged: (v) => _setNotifPref('streakReminder', v),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.waving_hand_outlined),
+              title: const Text('Getting started'),
+              subtitle: const Text(
+                  "Two nudges at most, if you haven't been back since your "
+                  'first claim'),
+              value: _notifPrefs['firstWeek']!,
+              onChanged: (v) => _setNotifPref('firstWeek', v),
             ),
             SwitchListTile(
               secondary: const Icon(Icons.card_giftcard_outlined),

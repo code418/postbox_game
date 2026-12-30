@@ -60,6 +60,14 @@ export function diffFriends(before: string[], after: string[]): string[] {
 // ── Internal FCM send helper ──────────────────────────────────────────────
 
 /**
+ * The screen a tapped notification opens. The app parses these names
+ * (NotificationTarget in lib/services/notification_taps.dart); builds from
+ * before targets ignore them and open on their first tab.
+ */
+export const PUSH_TARGETS = ["claim", "scores", "friends", "unpacked"] as const;
+export type PushTarget = typeof PUSH_TARGETS[number];
+
+/**
  * The multicast message for one notification. iOS alerts are silent unless
  * the APNs payload names a sound (Android plays its channel's sound), so
  * `aps.sound` is set to keep the two platforms alike.
@@ -67,11 +75,13 @@ export function diffFriends(before: string[], after: string[]): string[] {
 export function buildPushMessage(
   tokens: string[],
   title: string,
-  body: string
+  body: string,
+  target: PushTarget
 ): admin.messaging.MulticastMessage {
   return {
     tokens,
     notification: { title, body },
+    data: { target },
     apns: { payload: { aps: { sound: "default" } } },
   };
 }
@@ -96,13 +106,18 @@ export function isStaleTokenError(code: string | undefined): boolean {
  * on the user document so they are not exposed to other authenticated users
  * through the world-readable `users/{uid}` Firestore rules.
  */
-export async function sendToUser(uid: string, title: string, body: string): Promise<void> {
+export async function sendToUser(
+  uid: string,
+  title: string,
+  body: string,
+  target: PushTarget
+): Promise<void> {
   const doc = await database.collection("fcmTokens").doc(uid).get();
   const tokens: string[] = (doc.data()?.tokens as string[] | undefined) ?? [];
   if (tokens.length === 0) return;
 
   const response = await admin.messaging().sendEachForMulticast(
-    buildPushMessage(tokens, title, body)
+    buildPushMessage(tokens, title, body, target)
   );
 
   const staleTokens: string[] = [];
@@ -248,7 +263,8 @@ export async function notifyFriendsFirstClaim(
       await sendToUser(
         doc.id,
         "First find of the day!",
-        `${displayName} was the first of your friends to find a postbox today!`
+        `${displayName} was the first of your friends to find a postbox today!`,
+        "friends"
       );
     })
   );
@@ -286,7 +302,8 @@ export async function notifyFriendOvertake(
       await sendToUser(
         doc.id,
         "Overtaken!",
-        `${displayName} just overtook you on today's leaderboard!`
+        `${displayName} just overtook you on today's leaderboard!`,
+        "scores"
       );
     })
   );
@@ -307,7 +324,8 @@ export async function notifyFriendOfAddition(
   await sendToUser(
     newFriendUid,
     "New friend!",
-    `${adderDisplayName} added you as a friend.`
+    `${adderDisplayName} added you as a friend.`,
+    "friends"
   );
 }
 

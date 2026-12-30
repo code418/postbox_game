@@ -128,12 +128,12 @@ export async function findStreakReminderRecipients(
  */
 export async function sendStreakReminders(
   recipients: Recipient[],
-  send: (uid: string, title: string, body: string) => Promise<void> = sendToUser
+  send: typeof sendToUser = sendToUser
 ): Promise<number> {
   const eligible = recipients.filter((r) => shouldNotifyStreakReminder(r.fdata));
   await Promise.allSettled(
     eligible.map((r) =>
-      send(r.uid, "Don't lose your streak! 🔥", streakReminderBody(r.streak))
+      send(r.uid, "Don't lose your streak! 🔥", streakReminderBody(r.streak), "claim")
     )
   );
   return eligible.length;

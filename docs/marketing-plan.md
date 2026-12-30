@@ -109,7 +109,7 @@ Story angles that fall straight out of these numbers:
   - Play listing with phone and Wear screenshots and a feature graphic
   - App Store listing copy and the 6.9" screenshot set (`fastlane/metadata/ios/`)
   - support, privacy and data-safety pages on `the-postbox-game.web.app`
-- **Live-ops levers:** Remote Config already drives `points_by_monarch` on the server (`functions/src/_config.ts`), so points events need no app release.
+- **Live-ops levers:** points events need no app release, because the server can read `points_by_monarch` from Remote Config (`functions/src/_config.ts`). **Not working yet:** the server template was never published (§6).
 
 ### Gaps (these drove the in-app work in §7; owner steps are in §14)
 
@@ -383,7 +383,7 @@ A courtesy introduction, not a request for promotion. The real ask is the 175th 
 
 The moment that matters is the **first claim**. Until then the player has only watched an intro and signed in.
 
-- **The funnel, now measurable in Firebase Analytics:** `first_open` → `tutorial_complete` → `sign_up` → first scan (`scan_started`) → `first_claim`. Check it weekly in the dashboard (§11). The biggest drop is the step to fix next.
+- **The funnel, now measurable in Firebase Analytics:** `first_open` → `tutorial_complete` → `sign_up` → first scan (`scan_started`) → `first_claim` → `third_claim`. For invites it's `invite_link_opened` → `invite_accepted`. Build both once as funnel explorations (Google Analytics → Explore → Funnel exploration, one step per event, open funnel off). Players who turned analytics off don't appear, so read the shape, not the totals. Check it weekly in the dashboard (§11). The biggest drop is the step to fix next.
 - **Notification permission timing (built).** The app used to ask for push permission straight after login, before any value. iOS only asks once, and streak reminders and friend pushes depend on that permission. The ask now comes **after the first successful claim**, behind a one-line pre-prompt from the guide. Expect a higher opt-in rate on iOS, and watch the pre-prompt accept rate in analytics.
 - **Store-page conversion** (App Store Connect product page views → first-time downloads; Play store listing visitors → acquirers) is improved by the listing experiments and seasonal promotional text in §4.1.
 - **Later candidates** (§12), once the funnel shows where people stall:
@@ -399,11 +399,13 @@ The moment that matters is the **first claim**. Until then the player has only w
 
 ### Remote Config events (no release needed)
 
-The server reads `points_by_monarch` from Remote Config, so a time-limited points event is a console change:
+**Don't run a points event yet (checked 30 December 2026).** Remote Config has two templates. The app reads the *client* one; scoring reads the *server* one, which was never published. Changing only the client template would show players a bonus they don't receive. Publish the server template first (ROADMAP, Open carry-overs).
 
-1. In Remote Config, edit `points_by_monarch` (for example, double the VR value for "Victorian Christmas"). Publish at the start of the window.
+Once it exists, a time-limited points event is a console change:
+
+1. In Remote Config, make the same edit to `points_by_monarch` in **both** the client and the server template (for example, double the VR value for "Victorian Christmas"). Publish both at the start of the window, then claim one affected box and check the points it scored.
 2. Announce it: the iOS promotional text, an App Store **In-App Event** (it goes through App Review, so submit well ahead), one social post and the r/Postboxes weekly slot.
-3. At the end of the window, set the value back. Claims made during the window keep their points.
+3. At the end of the window, set the value back in both templates. Claims made during the window keep their points.
 
 **Caveats:**
 - **Hold cypher-correction reviews for affected boxes until the event ends.** An accepted correction re-scores every claim on that box at whatever values are live at the time.
@@ -412,12 +414,13 @@ The server reads `points_by_monarch` from Remote Config, so a time-limited point
 
 **Planned events:** "Victorian Christmas" (a December weekend), "Coronation week" around 6 May (Charles III boxes are worth more), and "175 week" around 23 November 2027.
 
-### Recommended next product steps (ROADMAP v1.7, not built yet)
+### Recommended next product steps (re-planned 30 December 2026; see the ROADMAP)
 
-1. **Weekly recap with a share card.** It is both retention and referral, and it reuses the share-card work.
-2. **Postbox of the Day:** a daily reason to open the app and a push hook.
-3. **Friend challenges:** they need a dense friend graph, which the invite loop is now building.
-4. **Badges:** later, in v1.8. They're also where a cosmetic referral badge would live.
+1. **v1.7, recruit and activate:** an invite prompt after good claims, first-week nudges, notification taps that open the right screen, invite codes that survive an Android install, postbox links and avatars.
+2. **v1.8, weekly habit:** weekly recap with a share card, Cypher of the Week, and friend challenges that can be sent to someone who hasn't joined yet.
+3. **v1.9, collection:** cypher album, badges and streak rewards. A cosmetic referral badge would live here.
+
+Postbox of the Day is parked: with about 10 active players, one box is out of reach for nearly all of them.
 
 ---
 
@@ -428,7 +431,7 @@ The server reads `points_by_monarch` from Remote Config, so a time-limited point
 1. **Every player gets an invite code:** 8 characters, unambiguous letters and digits (no I, L, O or U). It's short enough to read out or type.
 2. **The invite link** is `https://the-postbox-game.web.app/invite/<CODE>`. The Friends tab's "Invite friends to play" now shares just this link.
 3. **If the friend has the app,** the link opens it directly (App Links on Android, Universal Links on iPhone). The app shows "Add [name] as a friend?", and accepting adds both players to each other's friends list. The inviter gets the existing "New friend!" push, which is their reward signal.
-4. **If they don't have the app,** the invite page shows the code, store badges and an "Open in the app" button. On Android the app can pick the code up after install (an optional install-referrer step). On iPhone they tap the link again after installing, or type the code into the Friends tab.
+4. **If they don't have the app,** the invite page shows the code, store badges and an "Open in the app" button. On Android the app picks the code up after install, from the Play Store link. On iPhone they tap the link again after installing, or type the code into the Friends tab.
 5. **A link opened while signed out** survives the intro and sign-up, and the friend prompt appears once they're in.
 6. **"Added you"** on the Friends tab lists people who added you and offers a one-tap add back. Profiles opened from the leaderboard and county map have an "Add friend" button.
 
@@ -451,7 +454,7 @@ The server reads `points_by_monarch` from Remote Config, so a time-limited point
 
 ### No points for referrals, deliberately
 
-Points for referrals would reward fake accounts, and the anti-cheat and leaderboards exist to stop exactly that. Referral attribution is recorded server-side, and only for accounts under a week old. If a reward is ever wanted, make it a **cosmetic badge** when badges ship (v1.8). It's in Open decisions.
+Points for referrals would reward fake accounts, and the anti-cheat and leaderboards exist to stop exactly that. Referral attribution is recorded server-side, and only for accounts under a week old. If a reward is ever wanted, make it a **cosmetic badge** when badges ship (v1.9). It's in Open decisions.
 
 **Metric:** invites accepted per weekly active player, the k-factor (§13).
 
@@ -540,14 +543,15 @@ If a week is squeezed, cut in this order: the queued move first, then social. Ke
 | App Store In-App Events | **Now** (per event) | Free discovery surface |
 | Data-led press, 2 bursts | **Now** | The data is the story |
 | Instagram and Facebook, monthly batch | **Now** | Minimal time, reserves the name |
-| Android install referrer (code survives install) | Later | Optional Phase 3; small engineering job |
-| Weekly recap share card | Later (v1.7) | Retention plus referral in one |
-| Postbox of the Day | Later (v1.7) | Daily open reason, push hook |
-| Friend challenges | Later (v1.7) | Needs the friend graph the invite loop builds |
+| Android install referrer (code survives install) | **Built** (v1.7) | One less step for a friend who installs from an invite |
+| Weekly recap share card | Later (v1.8) | Retention plus referral in one |
+| Cypher of the Week | Later (v1.8) | Weekly reason to play that anyone in the UK can join |
+| Postbox of the Day | Parked | One box is out of reach for most players at this size |
+| Friend challenges | Later (v1.8) | Needs the friend graph the invite loop builds |
 | "Get the app" nudge for web players | Later | Small; measure web traffic first |
 | First-scan nudge or interactive tutorial | Later | Do it if the funnel shows a stall at sign-up → first scan |
-| Cosmetic referral badge | Later (v1.8) | Only once badges exist |
-| Notification-tap routing | Later | Pushes currently open the app's default tab |
+| Cosmetic referral badge | Later (v1.9) | Only once badges exist |
+| Notification-tap routing | Next (v1.7) | Pushes currently open the app's default tab |
 | Google Play Indie Games programmes | Later | Check eligibility and dates each year |
 | Play promotional content (LiveOps) | Later | Check whether Play Console offers it to this app |
 | Product Hunt, Hacker News | Skip (for now) | Global audiences; the game is UK-only |
@@ -569,6 +573,7 @@ If a week is squeezed, cut in this order: the queued move first, then social. Ke
 | Store conversion | App Store Connect (product page views → downloads); Play Console (listing visitors → acquirers) | Stable or rising after each listing change |
 | Sign-up rate | Firebase: `first_open` → `sign_up` (now logged for Google and Apple too) | Rising |
 | Activation | Firebase: `tutorial_complete` → `first_claim` within 24 hours | The biggest drop is the next thing to fix |
+| Settling in | Firebase: `first_claim` → `third_claim` where `within_week` is 1 (app claims only, not the watch, the car or claims settled after being offline) | Half of new players (ROADMAP v1.7) |
 | D7 retention | Firebase Analytics retention cohorts | Doesn't fall as volume grows |
 | Invites sent | Firebase: `share` where content type is invite | Rises with weekly active players |
 | Invites opened and accepted | Firebase: `invite_link_opened`, `invite_accepted` | Acceptance rate above 30% of opens |
@@ -598,7 +603,7 @@ Do these in order. The engineering is already in the repo; these steps can't be 
    - put `https://the-postbox-game.web.app/get?src=instagram` in the Instagram bio
 6. **Google Cloud Console → Billing → Budgets & alerts:** set a monthly budget alert at your comfort level.
 7. **After the Android release:** on a device, `adb shell pm get-app-links com.code418.postbox_game` should show the domain as `verified`.
-8. **Remote Config events:** for each event, edit `points_by_monarch`, publish, and put a calendar reminder to revert. Hold cypher-correction reviews for affected boxes until the event ends.
+8. **Remote Config events:** publish the server template first (§6). Then for each event, edit `points_by_monarch` in both the client and server templates, publish, and put a calendar reminder to revert. Hold cypher-correction reviews for affected boxes until the event ends.
 9. **If "Your Postboxes Unpacked" (PR #197) ships: release the app, then switch it on on 19 December.** The recap counts claims up to Friday 18 December, the last second-class posting day, and opens the next day. Its guide nudges players to post their Christmas cards first class by Monday 21 December. Both dates are in `functions/src/_unpacked.ts`; check them against Royal Mail's published dates each year.
    - **Before about 20 November:** get an app release that includes the recap live on both stores. The recap screen only exists in that release. The "your recap is ready" push also only goes to players who have it: it skips anyone whose app is older.
    - **Before 19 December (optional):** check the recap before players see it. In Google Cloud Console → Cloud Scheduler, force-run the `buildUnpacked` job (it counts the year so far), then open the recap in the app on an admin account.
@@ -611,7 +616,7 @@ Do these in order. The engineering is already in the repo; these steps can't be 
 
 1. **Public support email.** `web/support.html` lists a personal address. Switch to the brand Gmail to keep the public face anonymous?
 2. **Families with children.** "Family walks" is a strong angle (Victorians is a primary-school history topic), but targeting children has implications for age rating and consent. The current position is to market to adults, with families as a side benefit.
-3. **Cosmetic referral badge** once badges ship (v1.8). Yes or no?
+3. **Cosmetic referral badge** once badges ship (v1.9). Yes or no?
 4. ~~**Android-first launch if iOS review drags.** Post on r/Postboxes with Android only after 2 November, or wait?~~ Resolved: iOS was approved on 3 November 2026.
 5. **Named spokesperson for press burst 2 (the 175th)?** Press coverage would improve. Revisit in September 2027. **Partly settled 9 November 2026:** the LBSG and Postal Museum emails are signed by the owner by name, so outreach to organisations is no longer anonymous (a society newsletter may name the maker). Social accounts and press burst 1 can still use the brand Gmail; decision 1 (the support page's personal address) is worth settling to match.
 6. **Custom domain.** Not free (about £10 a year). Revisit only if budget appears; the `web.app` domain works fine.

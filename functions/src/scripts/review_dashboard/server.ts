@@ -17,11 +17,12 @@ import {
   resolvePointsForMonarch,
   setConfigLoader,
 } from "../../_config";
-import { performReview, REJECT_PRESETS, REVIEW_LIMITS, type ReviewReportInput } from "../../reports";
+import { DUPLICATE_REJECT_NOTES, performReview, reopenReport, REJECT_PRESETS, REVIEW_LIMITS, type ReviewReportInput } from "../../reports";
 import { previewCypherImpact } from "../../_cypherImpact";
 import { assessOsmNodes, buildMapContext, buildReporterContext, CONTEXT_RADIUS_M, toMs, type StoredReport } from "../../_reportContext";
 import { OverpassClient, clampOverpassRadius } from "../../_overpass";
 import { StreetViewClient, describeStreetView } from "../../_streetView";
+import { ImageryClient, parseViewportQuery } from "../../_imagery";
 import { queryPostboxesNear } from "../../_postboxQuery";
 import { buildOsmChangeBatch, fetchOsmNodeResult, type OsmNodeResult } from "../../_osmChange";
 import {
@@ -37,6 +38,7 @@ import { metresBetween } from "../../_routePlanner";
 import { getLatLng } from "../../_geo";
 import type {
   BatchItemResultDto,
+  ImageryDto,
   OsmBatchDto,
   OsmNearbyDto,
   ReportSummaryDto,
@@ -45,10 +47,27 @@ import type {
 } from "../../_reviewTypes";
 import type { PostboxDoc } from "../../types";
 import { ReportsStore } from "./reportsStore";
-import { isOsmPending, pendingOrder, historyOrder, selectHistory, toDetail, toSummary, type HistoryQuery } from "./_dto";
+import { statusRoutes } from "./routes/statusRoutes";
+import { playerRoutes } from "./routes/playerRoutes";
+import { postboxRoutes } from "./routes/postboxRoutes";
+import { flagRoutes } from "./routes/flagRoutes";
+import { CollectionMirror } from "./collectionMirror";
+import {
+  formatHistoryCursor,
+  historyOrder,
+  isOsmPending,
+  parseHistoryCursor,
+  pendingOrder,
+  queueStats,
+  selectHistory,
+  toDetail,
+  toSummary,
+  type HistoryQuery,
+} from "./_dto";
 import {
   API_HEADERS,
   HttpError,
+  formatSseEvent,
   matchRoute,
   readJsonBody,
   requireId,
@@ -102,6 +121,8 @@ export class StartupError extends Error {
 }
 
 const REVIEWER_RECHECK_MS = 10 * 60 * 1000;
+const EVENT_COALESCE_MS = 150;
+const EVENT_KEEPALIVE_MS = 25_000;
 const MAX_BATCH_REJECT = 50;
 const MAX_OSM_BATCH = 100;
 const OSM_FETCH_CONCURRENCY = 4;
@@ -201,8 +222,31 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   const overpass = new OverpassClient();
   const streetView = opts.mapsKey === null ? null : new StreetViewClient(opts.mapsKey);
+  const imagery = opts.mapsKey === null ? null : new ImageryClient(opts.mapsKey);
   const origins = allowedOrigins(opts.port, opts.devPort);
   let reviewerCheckedAt = Date.now();
+
+  // ── live updates ─────────────────────────────────────────────────────────
+  // Open /api/events streams. A batch reject changes dozens of reports at
+  // once, so "reports changed" is coalesced into one event per burst.
+  const eventStreams = new Set<http.ServerResponse>();
+  let reportsVersion = 0;
+  let reportsTimer: NodeJS.Timeout | null = null;
+  const broadcast = (msg: string) => {
+    for (const res of eventStreams) res.write(msg);
+  };
+  store.onChange((e) => {
+    if (e.type === "status") {
+      broadcast(formatSseEvent("status", { ready: e.ready }));
+      return;
+    }
+    reportsVersion++;
+    if (reportsTimer !== null) return;
+    reportsTimer = setTimeout(() => {
+      reportsTimer = null;
+      broadcast(formatSseEvent("reports", { version: reportsVersion }));
+    }, EVENT_COALESCE_MS);
+  });
 
   // ── write guards ─────────────────────────────────────────────────────────
   async function assertReviewer(): Promise<void> {
@@ -256,6 +300,29 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const routes: Route[] = [
     {
       method: "GET",
+      pattern: /^\/api\/events$/,
+      // A server-sent event stream: `reports` when the collection changes,
+      // `status` when the Firestore listener drops or recovers. The client
+      // reads it with fetch, because EventSource can't send the token header.
+      handler: async ({ req, res }) => {
+        res.writeHead(200, { ...API_HEADERS, "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
+        res.write(formatSseEvent("status", { ready: store.ready }));
+        res.write(formatSseEvent("reports", { version: reportsVersion }));
+        eventStreams.add(res);
+        const keepAlive = setInterval(() => res.write(": keep-alive\n\n"), EVENT_KEEPALIVE_MS);
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearInterval(keepAlive);
+            eventStreams.delete(res);
+            resolve();
+          };
+          req.once("close", done);
+          res.once("close", done);
+        });
+      },
+    },
+    {
+      method: "GET",
       pattern: /^\/api\/session$/,
       handler: async ({ res }) => {
         const cfg = await getGameConfig();
@@ -270,6 +337,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           noteMax: REVIEW_LIMITS.noteMax,
           referenceMax: REVIEW_LIMITS.referenceMax,
           rejectPresets: [...REJECT_PRESETS],
+          duplicateNotes: { ...DUPLICATE_REJECT_NOTES },
+          aerialAvailable: imagery !== null,
           storeReady: store.ready,
         };
         sendJson(res, 200, body);
@@ -281,8 +350,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       handler: async ({ res, query }) => {
         const status = query.get("status") ?? "pending";
         if (status !== "pending") throw new HttpError(400, "invalid-argument", "Use /api/reports/history for reviewed reports");
-        const rows = store.all().filter((r) => r.data.status === "pending").sort(pendingOrder);
-        sendJson(res, 200, { reports: await summaries(rows) });
+        const all = store.all();
+        const rows = all.filter((r) => r.data.status === "pending").sort(pendingOrder);
+        sendJson(res, 200, { reports: await summaries(rows), stats: queueStats(all, Date.now()) });
       },
     },
     {
@@ -293,16 +363,24 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const type = query.get("type") ?? "all";
         if (status !== "accepted" && status !== "rejected" && status !== "all") throw new HttpError(400, "invalid-argument", "Bad status");
         if (type !== "missing_postbox" && type !== "wrong_cypher" && type !== "all") throw new HttpError(400, "invalid-argument", "Bad type");
-        const before = query.get("before");
+        const rawBefore = query.get("before");
+        const before = parseHistoryCursor(rawBefore);
+        // A bad cursor would silently restart from the top and repeat rows.
+        if (rawBefore !== null && before === null) throw new HttpError(400, "invalid-argument", "Bad history cursor");
         const limit = Number(query.get("limit") ?? 50);
+        const search = (query.get("q") ?? "").slice(0, 100);
         const q: HistoryQuery = {
           status,
           type,
-          beforeMs: before !== null && Number.isFinite(Number(before)) ? Number(before) : null,
+          before,
           limit: Number.isInteger(limit) && limit >= 1 && limit <= 200 ? limit : 50,
+          search,
         };
-        const page = selectHistory(store.all(), q);
-        sendJson(res, 200, { reports: await summaries(page.reports), nextBefore: page.nextBefore });
+        const all = store.all();
+        // Reporter names are searchable too (cached for 10 minutes).
+        const names = search.trim() === "" ? new Map<string, string | null>() : await store.resolveNames(all.filter((r) => r.data.status !== "pending").map((r) => r.data.reporterUid));
+        const page = selectHistory(all, q, names);
+        sendJson(res, 200, { reports: await summaries(page.reports), nextBefore: page.nextBefore ? formatHistoryCursor(page.nextBefore) : null });
       },
     },
     {
@@ -416,6 +494,24 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     },
     {
       method: "GET",
+      pattern: /^\/api\/imagery$/,
+      handler: async ({ res }) => {
+        const body: ImageryDto = imagery === null ? { status: "not_configured" } : { status: "ok", ...(await imagery.tiles()) };
+        sendJson(res, 200, body);
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/api\/imagery\/attribution$/,
+      handler: async ({ res, query }) => {
+        if (imagery === null) throw new HttpError(409, "failed-precondition", "No GOOGLE_MAPS_API_KEY, so there's no aerial imagery");
+        const viewport = parseViewportQuery((k) => query.get(k));
+        if (viewport === null) throw new HttpError(400, "invalid-argument", "Bad viewport");
+        sendJson(res, 200, await imagery.attribution(viewport));
+      },
+    },
+    {
+      method: "GET",
       pattern: /^\/api\/reports\/([^/]+)\/impact$/,
       handler: async ({ res, params, query }) => {
         const r = await findReport(params[0]);
@@ -511,6 +607,20 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
             : `rejected ${reportId} by ${reviewerUid}`,
         );
         sendJson(res, 200, result);
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/reports\/([^/]+)\/reopen$/,
+      handler: async ({ req, res, params }) => {
+        const reportId = requireId(params[0], "report id");
+        await assertReviewer();
+        await assertNotMaintenance();
+        await readJsonBody(req);
+        await reopenReport(db, reviewerUid, reportId);
+        await store.refresh(reportId);
+        logWrite(`reopened ${reportId} by ${reviewerUid}`);
+        sendJson(res, 200, { ok: true });
       },
     },
     {
@@ -651,6 +761,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     },
   ];
 
+  // Read-only admin views, each in routes/.
+  const flagsMirror = new CollectionMirror(db, "moderationFlags");
+  routes.push(
+    ...statusRoutes({ db, store, getConfig: getGameConfig, getClientTemplate: () => admin.remoteConfig().getTemplate() }),
+    ...playerRoutes({ db, auth, store, summarise: summaries }),
+    ...postboxRoutes({ db, store, summarise: summaries }),
+    ...flagRoutes({ flags: flagsMirror, store }),
+  );
+
   // ── static files ─────────────────────────────────────────────────────────
   const distReady = fs.existsSync(`${opts.staticDir}/index.html`);
 
@@ -764,6 +883,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     close: () =>
       new Promise<void>((resolve) => {
         store.stop();
+        flagsMirror.stop();
+        if (reportsTimer !== null) clearTimeout(reportsTimer);
+        for (const res of eventStreams) res.end();
+        eventStreams.clear();
         server.close(() => resolve());
         server.closeAllConnections?.();
       }),

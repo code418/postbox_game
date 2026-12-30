@@ -34,6 +34,7 @@ import 'package:postbox_game/nearby.dart';
 import 'package:postbox_game/route/destination_picker_screen.dart';
 import 'package:postbox_game/reports/report_repository.dart';
 import 'package:postbox_game/validators.dart';
+import 'package:postbox_game/services/invite_share.dart';
 
 // ---------------------------------------------------------------------------
 // Firebase mock setup

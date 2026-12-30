@@ -23,6 +23,7 @@ import 'package:postbox_game/monarch_info.dart';
 import 'package:postbox_game/remote_config_service.dart';
 import 'package:postbox_game/reports/report_missing_postbox_screen.dart';
 import 'package:postbox_game/services/claim_events.dart';
+import 'package:postbox_game/services/activation_tracker.dart';
 import 'package:postbox_game/services/claim_outbox.dart';
 import 'package:postbox_game/services/crashlytics_helper.dart';
 import 'package:postbox_game/services/device_id_service.dart';
@@ -33,6 +34,7 @@ import 'package:postbox_game/theme.dart';
 import 'package:postbox_game/widgets/postbox_map.dart';
 import 'package:postbox_game/widgets/postbox_marker.dart';
 import 'package:postbox_game/widgets/quiz_helpers.dart';
+import 'package:postbox_game/widgets/invite_prompt.dart';
 import 'package:postbox_game/widgets/share_card.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -727,7 +729,7 @@ class _ClaimQuizSheetState extends State<ClaimQuizSheet>
       if (uid != null) {
         unawaited(publishUserPropertiesFromFirestore(uid).then((data) =>
             _afterClaimProfile(data,
-                claimedCount: claimedCount, earnedPts: earnedPts)));
+                uid: uid, claimedCount: claimedCount, earnedPts: earnedPts)));
       }
       setState(() {
         _streakAfterClaim = 0;
@@ -1055,17 +1057,18 @@ class _ClaimQuizSheetState extends State<ClaimQuizSheet>
   /// that, a rating ask. At most one dialog per claim.
   void _afterClaimProfile(
     Map<String, dynamic>? data, {
+    required String uid,
     required int claimedCount,
     required int earnedPts,
   }) {
-    if (data == null || !mounted || _stage != _QuizStage.claimed) return;
-    final unique = (data['uniquePostboxesClaimed'] as num?)?.toInt();
+    if (data == null) return;
+    // Before the mounted check: the claim counts even if the player has
+    // already closed the sheet.
+    final first = isFirstEverClaim(data,
+        claimedCount: claimedCount, earnedPoints: earnedPts);
+    unawaited(_trackActivation(uid, first));
+    if (!mounted || _stage != _QuizStage.claimed) return;
     final streak = (data['streak'] as num?)?.toInt() ?? 0;
-    // Lifetime unique boxes no more than this claim's count: this was the
-    // account's first ever claim.
-    if (unique != null && unique > 0 && unique <= claimedCount) {
-      unawaited(Analytics.firstClaim());
-    }
     setState(() => _streakAfterClaim = streak);
     final rare = claimedCount > 0 && earnedPts / claimedCount >= 7;
     _postClaimTimer?.cancel();
@@ -1078,12 +1081,29 @@ class _ClaimQuizSheetState extends State<ClaimQuizSheet>
       }
       final shown = await NotificationPrePrompt.maybeShow(context);
       if (!mounted) return;
+      if (first && _stage == _QuizStage.claimed) {
+        // After the dialog, which would cover it. The quiz cypher is only
+        // the claimed box's own when one box was taken.
+        _james?.show(JamesMessages.firstClaimNext(
+            claimedCount == 1 ? _quizCipher : null));
+      }
       unawaited(ReviewPromptService.maybeRequest(
         rareClaim: rare,
         streak: streak,
         otherDialogShown: shown,
       ));
     });
+  }
+
+  /// The two activation events: the account's first claim, and its third.
+  static Future<void> _trackActivation(String uid, bool first) async {
+    if (first) unawaited(Analytics.firstClaim());
+    try {
+      final days = await ActivationTracker.recordClaim(uid, isFirst: first);
+      if (days != null) unawaited(Analytics.thirdClaim(daysSinceFirst: days));
+    } catch (_) {
+      // Measurement only: never let it touch the claim flow.
+    }
   }
 
   bool get _streakMilestone => kShareStreakMilestones.contains(_streakAfterClaim);
@@ -1113,6 +1133,15 @@ class _ClaimQuizSheetState extends State<ClaimQuizSheet>
           : (shareableCypher(cypher) ?? 'multi'),
     ));
   }
+
+  /// The signed-in player, when this claim is a moment to invite a friend.
+  String? get _inviteUid => isInviteMoment(
+        claimedCount: _claimedCount,
+        pointsEarned: _pointsEarned,
+        streakMilestone: _streakMilestone,
+      )
+          ? FirebaseAuth.instance.currentUser?.uid
+          : null;
 
   Widget _buildAllClaimedBanner(BuildContext context) {
     return Container(
@@ -1852,6 +1881,10 @@ class _ClaimQuizSheetState extends State<ClaimQuizSheet>
                         ? 'Share your $_streakAfterClaim-day streak'
                         : 'Share this find'),
                   ),
+                  if (_inviteUid case final uid?) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    InvitePrompt(uid: uid),
+                  ],
                 ],
               ),
             ),

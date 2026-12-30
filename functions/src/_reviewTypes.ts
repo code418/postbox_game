@@ -57,7 +57,159 @@ export interface SessionDto {
   noteMax: number;
   referenceMax: number;
   rejectPresets: string[];
+  /** GOOGLE_MAPS_API_KEY is set, so the map can offer aerial imagery. */
+  aerialAvailable: boolean;
+  /** Notes for rejecting the rest of a duplicate cluster (see clusters.ts). */
+  duplicateNotes: { spot: string; box: string };
   storeReady: boolean;
+}
+
+/** GET /api/players?q=: a search hit. */
+export interface PlayerHitDto {
+  uid: string;
+  displayName: string | null;
+  matchedBy: "uid" | "invite" | "name";
+}
+
+/** One of a player's recent claims. */
+export interface PlayerClaimDto {
+  id: string;
+  dailyDate: string | null;
+  points: number | null;
+  monarch: string | null;
+  postboxId: string | null;
+  /** Where the player stood; null when not recorded or removed by retention. */
+  lat: number | null;
+  lng: number | null;
+  offline: boolean;
+}
+
+/** GET /api/players/:uid. */
+export interface PlayerProfileDto {
+  reporter: ReporterContextDto;
+  /** null when the player has no user doc. */
+  friendsCount: number | null;
+  /** Newest first. */
+  claims: PlayerClaimDto[];
+  claimsTruncated: boolean;
+  /** Their problem reports, newest first. */
+  reports: ReportSummaryDto[];
+}
+
+/** A postbox in the Postboxes view. */
+export interface PostboxHitDto {
+  id: string;
+  monarch: string | null;
+  reference: string | null;
+  county: string | null;
+  lat: number | null;
+  lng: number | null;
+  removedFromOsm: boolean;
+  /** "user_report" for a box added from an accepted report. */
+  source: string | null;
+}
+
+/** GET /api/postboxes/:id. */
+export interface PostboxDetailDto {
+  box: PostboxHitDto & { overpassId: number | null; correctedBy: string | null; correctedAtMs: number | null; reportId: string | null };
+  claims: {
+    total: number;
+    truncated: boolean;
+    /** The latest claimants, newest first. */
+    recent: Array<{ uid: string; displayName: string | null; dailyDate: string | null; points: number | null }>;
+  };
+  /** Problem reports about this box (or, for a manual box, the one that added it). */
+  reports: ReportSummaryDto[];
+}
+
+/** GET /api/data-health. */
+export interface DataHealthDto {
+  generatedAtMs: number;
+  unknownCypherBoxes: { rows: PostboxHitDto[]; truncated: boolean };
+  unknownCypherClaims: { count: number; truncated: boolean; values: Record<string, number> };
+  manualNowInOsm: Array<{ manual: PostboxHitDto; osmId: string; distanceM: number }>;
+  prunedButClaimed: Array<{ box: PostboxHitDto; claims: number; lastDailyDate: string | null }>;
+}
+
+/** The tunable anti-cheat thresholds (functions/src/_abuseSignals.ts). */
+export interface FlagThresholdsDto {
+  /** impossible_travel fires at or above this speed (m/min). */
+  travelSpeedMPerMin: number;
+  /** out_of_window fires above this clock skew (ms). */
+  clockSkewMs: number;
+  /** coord_cluster fires at this many claims from one rounded spot. */
+  coordRepeatCount: number;
+  /** repeated_device fires at this many accounts on one device in 24 h. */
+  deviceAccountCount: number;
+}
+
+/** An anti-cheat flag (moderationFlags/{id}). */
+export interface FlagDto {
+  id: string;
+  uid: string | null;
+  claimId: string | null;
+  reasons: string[];
+  severity: string | null;
+  shadow: boolean;
+  signals: {
+    travelSpeedMPerMin: number | null;
+    clockSkewMs: number | null;
+    coordRepeatCount: number | null;
+    deviceAccountCount: number | null;
+    queuedForMs: number | null;
+    batchSpeedCv: number | null;
+  };
+  /** Where the claim was made, when recorded. */
+  lat: number | null;
+  lng: number | null;
+  createdAtMs: number | null;
+  reviewed: boolean;
+  reviewedBy: string | null;
+  action: string | null;
+  reviewNote: string | null;
+}
+
+/** GET /api/flags. */
+export interface FlagsResponseDto {
+  /** Newest first. */
+  flags: FlagDto[];
+  thresholds: FlagThresholdsDto;
+  /** Display names by uid. */
+  names: Record<string, string | null>;
+  listenerUp: boolean;
+}
+
+/** GET /api/status: the dashboard's Status view (all read-only). */
+export interface OpsStatusDto {
+  generatedAtMs: number;
+  /** Why the client Remote Config template couldn't be read; its values are then null. */
+  clientTemplateError: string | null;
+  maintenance: { server: boolean; client: boolean | null };
+  scoring: {
+    pointsOverrideActive: boolean;
+    points: MonarchOptionDto[];
+    plainPoints: number;
+    claimRadiusMeters: number;
+  };
+  offline: { killed: boolean; graceHours: number; maxPerDay: number };
+  unpacked: {
+    year: number;
+    availableFrom: string;
+    availableUntil: string;
+    open: boolean;
+    enabledFlag: boolean | null;
+    notifyFlag: boolean | null;
+    built: { throughDate: string | null; generatedAtMs: number | null; players: number | null; totalClaims: number | null } | null;
+    launchPushSent: boolean;
+  };
+  reports: { listenerUp: boolean; pending: number; reviewedToday: number; oldestPendingMs: number | null };
+}
+
+/** Header figures for the queue (GET /api/reports). */
+export interface QueueStatsDto {
+  /** Reports reviewed since midnight, London time. */
+  reviewedToday: number;
+  oldestPendingMs: number | null;
 }
 
 export interface ReportSummaryDto {
@@ -225,6 +377,16 @@ export interface OsmNearbyDto {
 
 /** Google Street View at a report's spot (missing box: the reported
  *  position; cypher: the box). mapsUrl always opens Google Maps in a tab. */
+/** Aerial tiles (Google Map Tiles API, 2D satellite) for the report map. */
+export type ImageryDto =
+  | { status: "not_configured" }
+  | {
+      status: "ok";
+      /** Leaflet {z}/{x}/{y} template; carries the session and the key. */
+      tileUrl: string;
+      expiresAtMs: number;
+    };
+
 export type StreetViewDto =
   | {
       status: "ok";

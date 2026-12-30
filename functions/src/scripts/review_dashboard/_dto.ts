@@ -2,6 +2,7 @@
 
 import { toMs, postboxInfo, type StoredReport } from "../../_reportContext";
 import { getLatLng } from "../../_geo";
+import { getLondonDayOf } from "../../_dateUtils";
 import type { OsmStatus, ReportDetailDto, ReportSummaryDto } from "../../_reviewTypes";
 import type { PostboxDoc } from "../../types";
 
@@ -99,24 +100,95 @@ export function historyOrder(a: StoredReport, b: StoredReport): number {
   return (toMs(b.data.reviewedAt) ?? 0) - (toMs(a.data.reviewedAt) ?? 0) || a.id.localeCompare(b.id);
 }
 
+/**
+ * The history paging cursor: the last row of the previous page. It needs the
+ * id as well as the time, because a batch reject stamps several reports in
+ * the same millisecond and a time-only cursor would skip the rest of them.
+ */
+export interface HistoryCursor {
+  ms: number;
+  id: string;
+}
+
+export function formatHistoryCursor(c: HistoryCursor): string {
+  return `${c.ms}:${c.id}`;
+}
+
+/** Parses "<ms>:<id>"; anything else (including an old bare-ms cursor) is null. */
+export function parseHistoryCursor(raw: string | null): HistoryCursor | null {
+  if (raw === null) return null;
+  const m = /^(\d{1,16}):(.+)$/.exec(raw);
+  return m ? { ms: Number(m[1]), id: m[2] } : null;
+}
+
 export interface HistoryQuery {
   status: "accepted" | "rejected" | "all";
   type: "missing_postbox" | "wrong_cypher" | "all";
-  /** Only reports reviewed strictly before this (epoch ms): the paging cursor. */
-  beforeMs: number | null;
+  /** Only rows after this one in history order: the paging cursor. */
+  before: HistoryCursor | null;
   limit: number;
+  /** Free-text search (see matchesHistorySearch); null or blank = everything. */
+  search?: string | null;
 }
 
-export function selectHistory(all: ReadonlyArray<StoredReport>, q: HistoryQuery): { reports: StoredReport[]; nextBefore: number | null } {
+/** Lower case, no spaces: "SW1A 1AA" and "sw1a1aa" match. */
+const squash = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+
+/** Does a reviewed report match the History search box? It looks at the
+ *  report id, the reporter's uid and display name, the postbox id and the
+ *  suggested and final references. */
+export function matchesHistorySearch(r: StoredReport, search: string, names: ReadonlyMap<string, string | null>): boolean {
+  const q = squash(search);
+  if (q === "") return true;
+  const d = r.data;
+  const fields = [r.id, d.reporterUid, names.get(d.reporterUid) ?? null, d.postboxId, d.finalReference, d.suggestedReference];
+  return fields.some((f) => typeof f === "string" && squash(f).includes(q));
+}
+
+/** True when `r` comes after the cursor row in history order. */
+function afterCursor(r: StoredReport, c: HistoryCursor): boolean {
+  const ms = toMs(r.data.reviewedAt) ?? 0;
+  return ms < c.ms || (ms === c.ms && r.id.localeCompare(c.id) > 0);
+}
+
+export function selectHistory(
+  all: ReadonlyArray<StoredReport>,
+  q: HistoryQuery,
+  names: ReadonlyMap<string, string | null> = new Map(),
+): { reports: StoredReport[]; nextBefore: HistoryCursor | null } {
+  const before = q.before;
+  const search = q.search ?? "";
   const rows = all
     .filter((r) => r.data.status !== "pending")
+    .filter((r) => matchesHistorySearch(r, search, names))
     .filter((r) => q.status === "all" || r.data.status === q.status)
     .filter((r) => q.type === "all" || r.data.type === q.type)
-    .filter((r) => q.beforeMs === null || (toMs(r.data.reviewedAt) ?? 0) < q.beforeMs)
+    .filter((r) => before === null || afterCursor(r, before))
     .sort(historyOrder);
   const page = rows.slice(0, q.limit);
   const last = page[page.length - 1];
-  return { reports: page, nextBefore: rows.length > page.length && last ? toMs(last.data.reviewedAt) : null };
+  return {
+    reports: page,
+    nextBefore: rows.length > page.length && last ? { ms: toMs(last.data.reviewedAt) ?? 0, id: last.id } : null,
+  };
+}
+
+/** For the queue header: reports reviewed today (London) and when the oldest
+ *  pending one came in. */
+export function queueStats(all: ReadonlyArray<StoredReport>, nowMs: number): { reviewedToday: number; oldestPendingMs: number | null } {
+  const today = getLondonDayOf(new Date(nowMs));
+  let reviewedToday = 0;
+  let oldestPendingMs: number | null = null;
+  for (const r of all) {
+    if (r.data.status === "pending") {
+      const at = toMs(r.data.createdAt);
+      if (at !== null && (oldestPendingMs === null || at < oldestPendingMs)) oldestPendingMs = at;
+      continue;
+    }
+    const reviewed = toMs(r.data.reviewedAt);
+    if (reviewed !== null && getLondonDayOf(new Date(reviewed)) === today) reviewedToday++;
+  }
+  return { reviewedToday, oldestPendingMs };
 }
 
 /** Accepted reports whose OSM follow-up hasn't been uploaded or skipped. */

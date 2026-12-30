@@ -1,7 +1,11 @@
-import { useEffect, useRef } from "react";
-import type { ReportSummaryDto } from "../../../functions/src/_reviewTypes";
+import { Fragment, useEffect, useRef, useState } from "react";
+import type { QueueStatsDto, ReportSummaryDto } from "../../../functions/src/_reviewTypes";
 import { cypherName } from "../monarchs.ts";
 import { relativeTime } from "../format.ts";
+import { clusterOf, CLUSTER_RADIUS_M, type ReportCluster } from "../clusters.ts";
+
+/** Hover text for a cluster header. */
+const CLUSTER_HINT = `Each report is within ${CLUSTER_RADIUS_M} m of another in the group (a chain, so the ends can be further apart).`;
 
 export interface QueueFilters {
   type: "all" | "missing_postbox" | "wrong_cypher";
@@ -23,20 +27,21 @@ function rowTitle(r: ReportSummaryDto): string {
   return `${cypherName(r.currentMonarch)} to ${to}`;
 }
 
-function Row({ r, selected, inBatch, onSelect, onToggleBatch, showOutcome }: {
+function Row({ r, selected, inBatch, onSelect, onToggleBatch, showOutcome, inCluster = false }: {
   r: ReportSummaryDto;
   selected: boolean;
   inBatch: boolean | null;
   onSelect: () => void;
   onToggleBatch?: () => void;
   showOutcome: boolean;
+  inCluster?: boolean;
 }) {
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
   return (
-    <li ref={ref} className={`row${selected ? " is-selected" : ""}${inBatch ? " in-batch" : ""}`}>
+    <li ref={ref} className={`row${selected ? " is-selected" : ""}${inBatch ? " in-batch" : ""}${inCluster ? " in-cluster" : ""}`}>
       {inBatch !== null && (
         <input type="checkbox" checked={inBatch} onChange={onToggleBatch} aria-label={`Add ${r.id} to the batch`} tabIndex={-1} />
       )}
@@ -57,11 +62,16 @@ function Row({ r, selected, inBatch, onSelect, onToggleBatch, showOutcome }: {
   );
 }
 
-export function Queue({ rows, total, selectedId, batch, filters, onFilters, onSelect, onToggleBatch, onBatchReject, onClearBatch, loading, error }: {
+export function Queue({ rows, total, stats, selectedId, batch, clusters, hiddenInBatch, filters, onFilters, onSelect, onToggleBatch, onBatchReject, onClearBatch, loading, error }: {
   rows: ReadonlyArray<ReportSummaryDto>;
   total: number;
+  stats: QueueStatsDto | null;
   selectedId: string | null;
   batch: ReadonlySet<string>;
+  /** Likely duplicates; rows arrive with each cluster's members together. */
+  clusters: ReadonlyArray<ReportCluster>;
+  /** Batched reports the current filters hide. */
+  hiddenInBatch: number;
   filters: QueueFilters;
   onFilters: (f: QueueFilters) => void;
   onSelect: (id: string) => void;
@@ -88,19 +98,44 @@ export function Queue({ rows, total, selectedId, batch, filters, onFilters, onSe
       </div>
       <p className="list-count muted small">
         {rows.length === total ? `${total} waiting, oldest first` : `${rows.length} of ${total} waiting, oldest first`}
+        {stats?.oldestPendingMs != null && total > 0 && <>. Oldest came in {relativeTime(stats.oldestPendingMs)}</>}
+        {stats && <>. {stats.reviewedToday} reviewed today</>}
       </p>
       {error && <p className="error-line">{error}</p>}
       {!loading && rows.length === 0 && !error && (
         <p className="empty">{total === 0 ? "Nothing to review. New reports appear here on their own." : "No reports match these filters."}</p>
       )}
       <ul className="rows">
-        {rows.map((r) => (
-          <Row key={r.id} r={r} selected={r.id === selectedId} inBatch={batch.has(r.id)} onSelect={() => onSelect(r.id)} onToggleBatch={() => onToggleBatch(r.id)} showOutcome={false} />
-        ))}
+        {rows.map((r, i) => {
+          const c = clusterOf(r.id, clusters);
+          // A header above the first visible member of each cluster.
+          const head = c !== null && (i === 0 || clusterOf(rows[i - 1].id, clusters) !== c);
+          return (
+            <Fragment key={r.id}>
+              {head && c && (
+                <li className="cluster-head" aria-hidden="true" title={c.kind === "spot" ? CLUSTER_HINT : undefined}>
+                  {c.memberIds.length} reports {c.kind === "spot" ? "close together" : "on one box"}
+                </li>
+              )}
+              <Row
+                r={r}
+                selected={r.id === selectedId}
+                inBatch={batch.has(r.id)}
+                onSelect={() => onSelect(r.id)}
+                onToggleBatch={() => onToggleBatch(r.id)}
+                showOutcome={false}
+                inCluster={c !== null}
+              />
+            </Fragment>
+          );
+        })}
       </ul>
       {batch.size > 0 && (
         <div className="batch-bar">
-          <span>{batch.size} in the batch</span>
+          <span>
+            {batch.size} in the batch
+            {hiddenInBatch > 0 && <span className="muted small"> ({hiddenInBatch} hidden by filters)</span>}
+          </span>
           <button type="button" className="danger" onClick={onBatchReject}>
             Reject {batch.size} <kbd>Shift+R</kbd>
           </button>
@@ -114,6 +149,38 @@ export function Queue({ rows, total, selectedId, batch, filters, onFilters, onSe
 export interface HistoryFilters {
   status: "all" | "accepted" | "rejected";
   type: "all" | "missing_postbox" | "wrong_cypher";
+  search: string;
+}
+
+const SEARCH_DEBOUNCE_MS = 300;
+
+/** A search box that reports its text after the reviewer pauses typing. */
+export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  const [text, setText] = useState(value);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  useEffect(() => {
+    if (text === value) return;
+    const t = window.setTimeout(() => onChangeRef.current(text), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [text, value]);
+  return (
+    <input
+      type="search"
+      className="search-box"
+      data-search
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          setText("");
+          onChangeRef.current("");
+        }
+      }}
+      placeholder={placeholder}
+      aria-label={placeholder}
+    />
+  );
 }
 
 export function HistoryList({ rows, selectedId, filters, onFilters, onSelect, onMore, hasMore, loading, error }: {
@@ -142,9 +209,10 @@ export function HistoryList({ rows, selectedId, filters, onFilters, onSelect, on
           <option value="missing_postbox">New boxes</option>
           <option value="wrong_cypher">Cyphers</option>
         </select>
+        <SearchBox value={filters.search} onChange={(search) => onFilters({ ...filters, search })} placeholder="Search id, reporter, box or ref (/)" />
       </div>
       {error && <p className="error-line">{error}</p>}
-      {!loading && rows.length === 0 && !error && <p className="empty">No reviewed reports match these filters.</p>}
+      {!loading && rows.length === 0 && !error && <p className="empty">No reviewed reports match {filters.search.trim() ? `"${filters.search.trim()}"` : "these filters"}.</p>}
       <ul className="rows">
         {rows.map((r) => (
           <Row key={r.id} r={r} selected={r.id === selectedId} inBatch={null} onSelect={() => onSelect(r.id)} showOutcome />

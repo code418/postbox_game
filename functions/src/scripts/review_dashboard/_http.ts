@@ -4,6 +4,7 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { OverpassError } from "../../_overpass";
 import { StreetViewError } from "../../_streetView";
+import { ImageryError } from "../../_imagery";
 import { MAX_BODY_BYTES } from "./_security";
 
 export class HttpError extends Error {
@@ -13,7 +14,7 @@ export class HttpError extends Error {
 }
 
 /** HttpsError (thrown by performReview & co.) → its HTTP status;
- *  OverpassError / StreetViewError → 502; everything else → 500. */
+ *  OverpassError / StreetViewError / ImageryError → 502; everything else → 500. */
 export function toHttpError(e: unknown): HttpError {
   if (e instanceof HttpError) return e;
   const o = e as { code?: unknown; message?: unknown; httpErrorCode?: { status?: unknown } };
@@ -21,7 +22,7 @@ export function toHttpError(e: unknown): HttpError {
   if (typeof o?.code === "string" && typeof o.httpErrorCode?.status === "number") {
     return new HttpError(o.httpErrorCode.status, o.code, message);
   }
-  if (e instanceof OverpassError || e instanceof StreetViewError) return new HttpError(502, "bad-gateway", message);
+  if (e instanceof OverpassError || e instanceof StreetViewError || e instanceof ImageryError) return new HttpError(502, "bad-gateway", message);
   return new HttpError(500, "internal", message);
 }
 
@@ -35,6 +36,11 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
   const payload = JSON.stringify(body);
   res.writeHead(status, { ...API_HEADERS, "Content-Type": "application/json; charset=utf-8", "Content-Length": Buffer.byteLength(payload) });
   res.end(payload);
+}
+
+/** One server-sent event. Data is JSON, so it never contains a raw newline. */
+export function formatSseEvent(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
 export function sendError(res: ServerResponse, e: HttpError): void {

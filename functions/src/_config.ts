@@ -23,6 +23,17 @@ export const KEY_OFFLINE_GRACE_HOURS = "offline_claim_grace_hours";
 export const KEY_MAX_OFFLINE_PER_DAY = "max_offline_claims_per_day";
 export const KEY_MAINTENANCE_MODE = "maintenance_mode";
 
+/** Remote Config key that shows the recap in-app (the app's
+ *  `RemoteConfigService.keyUnpackedEnabled`). The launch push
+ *  (buildUnpacked.ts) needs it on as well, so nobody is pinged about a recap
+ *  they can't open. Client template only. */
+export const KEY_UNPACKED_ENABLED = "unpacked_enabled";
+
+/** Remote Config key gating the recap's launch push. Separate from
+ *  [KEY_UNPACKED_ENABLED] so the recap can be soft-launched (visible in-app)
+ *  before anyone is pinged about it. Client template only. */
+export const KEY_UNPACKED_NOTIFY_ENABLED = "unpacked_notify_enabled";
+
 /** Canonical claim radius (metres). Must match AppPreferences.claimRadiusMeters
  *  in lib/app_preferences.dart and CLAIM_RADIUS_METERS in startScoring.ts. */
 export const DEFAULT_CLAIM_RADIUS_METERS = 30;

@@ -183,22 +183,30 @@ class Analytics {
   /// share target the OS reported, or `unknown`. [style] is how a share card
   /// looked: `card`, `photo` (the player's photo with the branded strip) or
   /// `photo_clean` (photo without branding); null for non-card shares.
+  /// [source] is the button an invite came from (`friends`, `claim`).
   static Future<void> share({
     required String contentType,
     required String itemId,
     String method = 'unknown',
     String? style,
+    String? source,
   }) =>
       _fa.logShare(
         contentType: contentType,
         itemId: itemId,
         method: method,
-        parameters: style == null ? null : {'style': style},
+        parameters: style == null && source == null
+            ? null
+            : {
+                if (style != null) 'style': style,
+                if (source != null) 'source': source,
+              },
       );
 
   /// An invite link or code reached the app. [source] is how: `link`
   /// (App Link / Universal Link), `scheme` (the invite page's open-in-app
-  /// button) or `typed` (pasted into the Friends field).
+  /// button), `typed` (pasted into the Friends field) or `install` (carried
+  /// through the Play Store by a new install).
   static Future<void> inviteLinkOpened({required String source}) =>
       _log('invite_link_opened', {'source': source});
 
@@ -217,10 +225,21 @@ class Analytics {
   /// The account's first ever successful claim (activation).
   static Future<void> firstClaim() => _log('first_claim');
 
+  /// A new player's third claim, [daysSinceFirst] whole days after the first.
+  /// One scan is one claim, however many boxes it took.
+  static Future<void> thirdClaim({required int daysSinceFirst}) => _log(
+      'third_claim',
+      {'days_since_first': daysSinceFirst, 'within_week': daysSinceFirst < 7 ? 1 : 0});
+
   /// The guide's pre-prompt before the system notification prompt was
   /// answered. [accepted] says whether the system prompt was then shown.
   static Future<void> notificationPrePrompt({required bool accepted}) =>
       _log('notification_preprompt', {'accepted': accepted ? 1 : 0});
+
+  /// A notification was tapped. [target] is where it led (`claim`, `scores`,
+  /// `friends`, `unpacked`).
+  static Future<void> notificationOpened({required String target}) =>
+      _log('notification_opened', {'target': target});
 
   /// The in-app review flow was requested after [trigger] (`rare_claim`,
   /// `streak`). The OS decides whether a sheet actually appears, so this

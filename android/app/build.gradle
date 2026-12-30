@@ -155,6 +155,15 @@ configurations.all {
 dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation "androidx.multidex:multidex:2.0.1"
+    // Watch Google sign-in (GoogleIdTokenChannel.kt) uses the legacy Google
+    // Sign-In API, because Credential Manager crashes Play services on a watch.
+    // Every flavour already ships this through google_sign_in_android (via
+    // credentials-play-services-auth), so it only adds it to the compile
+    // classpath. Keep it at the version Gradle resolves for that plugin.
+    implementation 'com.google.android.gms:play-services-auth:21.6.0'
+    // Reads the invite code out of the Play Store link a new player installed
+    // from (InstallReferrerChannel.kt).
+    implementation 'com.android.installreferrer:installreferrer:2.2'
     // Android Auto surface. Uses the Car App Library templated UI — no Flutter
     // runtime is loaded in the car; the car screen talks to Firebase Functions /
     // Firestore directly. Scoped to the `auto` flavour ONLY, so neither the
@@ -165,7 +174,7 @@ dependencies {
     // Keep in step with FlutterFire's FirebaseSDKVersion (firebase_core's
     // android/gradle.properties): the plugins' BoM wins resolution anyway, so a
     // lower pin here only hides which versions the car code really links.
-    autoImplementation platform('com.google.firebase:firebase-bom:35.1.0')
+    autoImplementation platform('com.google.firebase:firebase-bom:35.2.0')
     autoImplementation 'com.google.firebase:firebase-auth'
     autoImplementation 'com.google.firebase:firebase-functions'
     autoImplementation 'com.google.firebase:firebase-firestore'

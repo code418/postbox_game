@@ -19,6 +19,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
@@ -54,17 +55,27 @@ class _StubRemoteConfig extends Fake implements FirebaseRemoteConfig {
   int getInt(String key) => 0;
 }
 
-/// Reproduces the reviewer's watch: no Google account, so the watch's
-/// GetGoogleIdOption flow offers nothing (resolves to null), which the app
-/// maps to its longest login error. Deliberately no `authenticate()`
-/// override: the button flow never works on Wear, and a regression back to it
-/// hits the Fake's default throw and shows "Sign-in failed" instead.
-class _NoAccountGoogleSignIn extends Fake implements GoogleSignIn {
+/// The watch signs in over the `postbox_game/google_id_token` channel, never
+/// through google_sign_in's own flows (see wear_google_sign_in_test.dart), so
+/// this overrides none of them: a regression back to either hits the Fake's
+/// default throw and shows "Sign-in failed" instead of the expected error.
+class _NoGoogleSignInFlows extends Fake implements GoogleSignIn {}
+
+/// The player picks an account and Google hands the watch an ID token.
+void _nativeReturnsToken() {
+  const channel = MethodChannel('postbox_game/google_id_token');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(
+      channel, (call) async => {'idToken': 'watch-id-token'});
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+}
+
+/// Firebase refuses that token with the longest error the login page shows.
+class _TooManyTriesAuth extends MockFirebaseAuth {
   @override
-  Future<GoogleSignInAccount?>? attemptLightweightAuthentication({
-    bool reportAllExceptions = false,
-  }) async =>
-      null;
+  Future<UserCredential> signInWithCredential(AuthCredential? credential) =>
+      Future.error(FirebaseAuthException(code: 'too-many-requests'));
 }
 
 Future<void> _loadRoboto() async {
@@ -154,9 +165,10 @@ void main() {
     await tester.pump();
   }
 
-  UserRepository repo({GoogleSignIn? google}) => UserRepository(
-        firebaseAuth: MockFirebaseAuth(signedIn: false),
-        googleSignin: google ?? _NoAccountGoogleSignIn(),
+  UserRepository repo({GoogleSignIn? google, MockFirebaseAuth? auth}) =>
+      UserRepository(
+        firebaseAuth: auth ?? MockFirebaseAuth(signedIn: false),
+        googleSignin: google ?? _NoGoogleSignInFlows(),
         firestore: FakeFirebaseFirestore(),
       );
 
@@ -190,13 +202,17 @@ void main() {
     expectFitsRoundScreen(tester, state: 'privacy');
   });
 
-  testWidgets(
-      'login page after a no-Google-account failure fits '
-      '(the state Play rejected)', (tester) async {
-    await pumpWatch(tester, WearLoginScreen(userRepository: repo()));
+  // Play rejected a login error chopped by the bezel ("No Google account on
+  // this watch", which the watch no longer shows: Wear's own add-account
+  // screen handles that now). The longest error it can still show must fit.
+  testWidgets('login page with its longest error fits (the state Play rejected)',
+      (tester) async {
+    _nativeReturnsToken();
+    await pumpWatch(
+        tester, WearLoginScreen(userRepository: repo(auth: _TooManyTriesAuth())));
     await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
-    expect(find.text('No Google account on this watch'), findsOneWidget);
+    expect(find.text('Too many tries. Wait a moment.'), findsOneWidget);
     expectFitsRoundScreen(tester, state: 'login error');
   });
 

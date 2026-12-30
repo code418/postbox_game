@@ -12,7 +12,7 @@
  * retroactive cypher corrections.
  */
 
-import { pointsForMonarch } from "./_getPoints";
+import { KNOWN_MONARCHS, pointsForMonarch } from "./_getPoints";
 
 /** First year the feature shipped. Account deletion erases every year from
  *  here to the current one. */
@@ -128,6 +128,10 @@ export interface UnpackedStats {
    *  boxes found), at most [FRIEND_AWARDS_LIMIT]. Uids only, like
    *  [friendStreaks]. Filled in by the builder. */
   friendAwards: Array<{ uid: string; daysActive: number; uniquePostboxes: number }>;
+  /** "everyone" when [friendAwards] is the whole game's top hunters rather
+   *  than the player's friends (the award's namesake), so the app can word
+   *  the card to match. Absent for everyone else. */
+  awardField?: "everyone";
   /** Days the player scored the most points (or tied for the most), among
    *  their friends and among every player. A day counts only when someone
    *  else in that group also scored. Filled in by the builder. */
@@ -143,6 +147,34 @@ export function postboxIdFromPath(path: unknown): string | null {
   if (typeof path !== "string" || path.length === 0) return null;
   const id = path.split("/").filter((s) => s.length > 0).pop();
   return id && id.length > 0 ? id : null;
+}
+
+/** The cypher a claim counts under: a known cypher, or "NONE" for a plain box
+ *  and for any value the game doesn't recognise. Postbox docs from before the
+ *  importer validated cyphers kept raw OSM values such as "no", and their
+ *  claims carry them; those must not show up as a cypher of their own. */
+export function monarchKeyFor(monarch: unknown): string {
+  return typeof monarch === "string" && KNOWN_MONARCHS.includes(monarch) ? monarch : "NONE";
+}
+
+/** A postbox reference as the recap shows it. OSM gives a box with two plates
+ *  both references, "BS37 1022;BS37 1023"; that becomes "BS37 1022 & 1023"
+ *  (a shared postcode district said once). Null when there is nothing. */
+export function displayReference(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const parts = [...new Set(
+    raw.split(";").map((p) => p.trim().replace(/\s+/g, " ")).filter((p) => p.length > 0),
+  )];
+  if (parts.length <= 1) return parts[0] ?? null;
+  const district = (p: string): string | null => {
+    const space = p.indexOf(" ");
+    return space > 0 ? p.slice(0, space) : null;
+  };
+  const first = district(parts[0]);
+  const shown = first !== null && parts.every((p) => district(p) === first) ?
+    [parts[0], ...parts.slice(1).map((p) => p.slice(first.length + 1))] :
+    parts;
+  return `${shown.slice(0, -1).join(", ")} & ${shown[shown.length - 1]}`;
 }
 
 /** ISO weekday (1 = Monday … 7 = Sunday) of a "YYYY-MM-DD" date. */
@@ -215,7 +247,7 @@ export class UnpackedAccumulator {
     this.points += points;
     this.postboxes.add(c.postboxId);
     this.days.add(c.dailyDate);
-    const monarchKey = typeof c.monarch === "string" && c.monarch.length > 0 ? c.monarch : "NONE";
+    const monarchKey = monarchKeyFor(c.monarch);
     this.monarchCounts[monarchKey] = (this.monarchCounts[monarchKey] ?? 0) + 1;
     const month = parseInt(c.dailyDate.slice(5, 7), 10);
     if (month >= 1 && month <= 12) this.monthCounts[month - 1]++;
@@ -305,7 +337,7 @@ export function finalizeUnpacked(
         postboxId: id,
         claims: b.claims,
         monarch: b.monarch,
-        reference: typeof m?.reference === "string" && m.reference.length > 0 ? m.reference : null,
+        reference: displayReference(m?.reference),
         county: typeof m?.county === "string" && m.county.length > 0 ? m.county : null,
         fans: 1,
         topFan: true,
@@ -334,7 +366,7 @@ export function finalizeUnpacked(
     busiestDays,
     rarestFind: {
       ...acc.rarest,
-      reference: typeof ref === "string" && ref.length > 0 ? ref : null,
+      reference: displayReference(ref),
       county: typeof rarestCounty === "string" && rarestCounty.length > 0 ? rarestCounty : null,
     },
     monarchCounts: { ...acc.monarchCounts },
@@ -444,6 +476,24 @@ export function friendAwardsFor(
   return out
     .sort((a, b) => b.daysActive - a.daysActive || b.uniquePostboxes - a.uniquePostboxes || a.uid.localeCompare(b.uid))
     .slice(0, limit);
+}
+
+/** The player the Mike H Award is named after. He has no friends in the app,
+ *  so a friends-only podium would leave him without the award that bears his
+ *  name: his field is the whole game's top hunters instead. (A uid is no
+ *  secret: leaderboard rows carry them.) */
+export const AWARD_NAMESAKE_UID = "iPsPFN5LG6N0z2dNogRh8CEiEh12";
+
+/** The award podium candidates for [uid]: their friends ([friendAwardsFor]),
+ *  except for the award's namesake, who is judged against everyone with a
+ *  recap this year. */
+export function awardFieldFor(
+  uid: string,
+  friends: unknown,
+  statsByUid: ReadonlyMap<string, Pick<UnpackedStats, "daysActive" | "uniquePostboxes">>,
+  namesakeUid: string = AWARD_NAMESAKE_UID,
+): UnpackedStats["friendAwards"] {
+  return friendAwardsFor(uid, uid === namesakeUid ? [...statsByUid.keys()] : friends, statsByUid);
 }
 
 /** Per day: the best score, how many players had it, the best score below

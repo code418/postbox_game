@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:postbox_game/maintenance_guard.dart';
+import 'package:postbox_game/services/notification_taps.dart';
 
 /// Handles FCM initialisation, permission requests, device token registration,
 /// and foreground notification display via flutter_local_notifications.
@@ -118,7 +119,10 @@ class NotificationService {
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         iOS: DarwinInitializationSettings(),
       );
-      await _localNotifications.initialize(settings: initSettings);
+      await _localNotifications.initialize(
+        settings: initSettings,
+        onDidReceiveNotificationResponse: NotificationTaps.onLocalTap,
+      );
 
       await _localNotifications
           .resolvePlatformSpecificImplementation<
@@ -138,6 +142,7 @@ class NotificationService {
           id: notification.hashCode,
           title: notification.title,
           body: notification.body,
+          payload: message.data[NotificationTaps.dataKey] as String?,
           notificationDetails: const NotificationDetails(
             android: AndroidNotificationDetails(
               _channelId,

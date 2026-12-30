@@ -1,13 +1,29 @@
 # Postbox review dashboard
 
-A local, desktop-first replacement for the app's **Admin · Reports** screen. It shows a keyboard-driven queue of problem reports, and for each report:
+A local, desktop-first admin tool: a replacement for the app's **Admin · Reports** screen, plus read-only views of flags, players, postboxes and the game's switches. Its main view is a keyboard-driven queue of problem reports, and for each report:
 
-- a map of the reported spot, photo EXIF positions, stored boxes nearby, other reports and live OSM nodes;
+- a map of the reported spot, photo EXIF positions, stored boxes nearby, other reports and live OSM nodes, with optional aerial imagery;
 - Google Street View from the nearest panorama, aimed at the spot;
 - duplicate checks;
 - reporter context;
 - a preview of what a cypher correction will rescore;
 - a batch `.osc` builder for OSM follow-up.
+
+The queue updates live as reports arrive or are reviewed elsewhere (the top bar says if live updates pause). Reports that are probably about the same box are grouped, so you can accept one and reject the rest in one go.
+
+## Views
+
+| View | Key | What it does |
+| --- | --- | --- |
+| Queue | `g q` | Pending reports, oldest first. Likely duplicates are grouped: new-box reports within 30 m of each other, or cypher reports on one box. Accepting one offers to reject the others as duplicates once the accept has succeeded (on by default for new boxes). |
+| History | `g h` | Reviewed reports, with a search box (`/`) for the report id, reporter, postbox or reference. A rejected report can be **reopened**: it goes back to the queue and the old review is kept in `reviewHistory`. Accepts can't be reopened, and nor can reports whose photos and note data retention has removed. |
+| OSM edits | `g o` | Accepted reports waiting for an OSM upload (see below). |
+| Flags | `g f` | The shadow-mode anti-cheat flags (`moderationFlags`), read-only. Filter by review state, severity, reason or player; each flag shows its signals against the thresholds. The overview has totals by reason, week and player, and a what-if that loosens the four tunable thresholds and counts how many flags would remain. Stored flags only exist where today's thresholds were breached, so it can only explore loosening them. Marking a flag reviewed stays in the app. |
+| Players | `g p` | Find a player by the start of their display name, their uid or an invite code. Shows their account, trust, flags, stats, friends count, their newest 500 claims on a map and in a table, and their reports. Never their email or phone. |
+| Postboxes | `g b` | Look a box up by `osm_…`/`manual_…` id, OSM node id or exact reference: its map, OSM links, corrections, claim count, latest claimants and reports. With none chosen it runs three data-health checks (cached for 10 minutes): unknown cyphers on boxes and claims, boxes added from reports that OSM now has within 30 m, and boxes pruned from OSM that were claimed in the last 30 days. |
+| Status | `g s` | Read-only: maintenance mode in both Remote Config templates, the scoring config the functions use, the offline-claim switches, the reports listener, and where this year's Unpacked recap stands, with a line on what to do next. |
+
+Only the Queue, History reopen and OSM edits write anything. Every other view only reads.
 
 It works on **production data**. Accept and reject run `performReview` in `functions/src/reports.ts`, the same code the `reviewReport` callable runs, through the Admin SDK. Rescores and leaderboard updates happen exactly as they do from the app.
 
@@ -53,9 +69,10 @@ Press `?` in the dashboard for the full list.
 - `j`/`k` (or the arrow keys): next and previous report.
 - `p`: photos.
 - `o`: show live OSM post boxes on the map.
-- `v`: switch between the map and Street View.
+- `v`: cycle the map, aerial imagery (with a Maps key) and Street View.
 - `e`: open the spot in iD.
-- `g` then `q`, `h` or `o`: switch to Queue, History or OSM edits.
+- `g` then `q`, `h`, `o`, `f`, `p`, `b` or `s`: switch view (see the table above).
+- `/`: focus the search box (History, Flags, Players, Postboxes).
 
 **Deciding**
 - `a`: start an accept.
@@ -63,14 +80,14 @@ Press `?` in the dashboard for the full list.
 - `r`: start a reject, then `1` to `9` picks a reason.
 - `n` / `f`: type a note / a reference.
 - `Enter`: confirm.
-- `Shift+Enter`: confirm despite a duplicate warning.
+- `Shift+Enter`: confirm despite a warning: a likely duplicate, or a cypher the box already has.
 - `Esc`: cancel.
 
 **Batch reject**
 - `x`: add the report to the batch or remove it.
 - `Shift+R`: reject the whole batch.
 
-Accepting a cypher correction is blocked until its impact preview has loaded.
+Accepting a cypher correction is blocked until its impact preview has loaded. A half-made decision is kept if you move to another report and back. Shortcuts work with Caps Lock on.
 
 ## Street View
 
@@ -90,6 +107,20 @@ Then pass the key string when you start the server: `GOOGLE_MAPS_API_KEY=<key> n
 - **Keep it private.** The browser sees it in the embed URL, but nothing outside your machine does.
 
 Without a key the tab shows a button that opens Street View in Google Maps instead. That still needs no key, but the camera isn't aimed.
+
+## Aerial imagery
+
+With `GOOGLE_MAPS_API_KEY` set, the map gets an **Aerial** option (`v` cycles Map, Aerial, Street View). It uses Google Map Tiles API 2D satellite tiles, so the key also needs the **Map Tiles API**:
+
+```sh
+gcloud services enable tile.googleapis.com --project the-postbox-game
+gcloud services api-keys update <key id> --project the-postbox-game \
+  --api-target=service=maps-embed-backend.googleapis.com \
+  --api-target=service=street-view-image-backend.googleapis.com \
+  --api-target=service=tile.googleapis.com
+```
+
+Billing (checked December 2026): the 2D Map Tiles SKU includes 100,000 free tile loads a month, then $0.60 per 1,000. Session and attribution requests aren't billed. Tiles only load when you switch to Aerial. The map shows Google's copyright line for the area in view; Google's attribution policy also asks for its logo, which the dashboard doesn't show yet (the page can't load images from other sites, so the logo would have to be added to the repo).
 
 ## OSM edits
 
@@ -111,5 +142,5 @@ cd admin_dashboard && npm run dev                # http://127.0.0.1:5173/#t=<sam
 ```
 
 Tests:
-- `cd admin_dashboard && npm test` covers the key map and the decision rules (`node:test`).
+- `cd admin_dashboard && npm test` covers the key map, decision rules, queue helpers, duplicate clusters, the event-stream parser, the Unpacked next-step line and the flag what-if (`node:test`). CI runs it, with the type check and build, in `.github/workflows/admin-dashboard.yml`.
 - `cd functions && npm test` covers the server and domain modules.

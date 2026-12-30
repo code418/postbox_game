@@ -283,6 +283,28 @@ abstract final class JamesMessages {
     ],
   );
 
+  /// Opening the app with nothing claimed yet.
+  static const firstScanNudge = JamesMessage(
+    'jamesFirstScanNudge',
+    [
+      "No postboxes to your name yet? Let Nearby point you at one, then tap "
+          "Claim when you're standing beside it.",
+      "Your first postbox is out there somewhere. Nearby knows roughly "
+          "which way... the rest is up to your legs.",
+    ],
+  );
+
+  /// After the first claim ever: what to look for next, given the [cypher]
+  /// just claimed (null when it isn't known), and why to come back tomorrow.
+  static String firstClaimNext(String? cypher) {
+    final next = switch (cypher) {
+      'GR' || 'GVR' || 'GVIR' => 'a VR next, for Queen Victoria',
+      _ => 'a GR next, for one of the Georges',
+    };
+    return "That's you off the mark! Keep an eye out for $next... and find "
+        "one tomorrow too, that's how a streak starts.";
+  }
+
   /// Dynamic: multiple postboxes claimed in a single scan.
   /// After a rare claim: points the player at the Share button.
   static const shareNudgeRare = JamesMessage(
@@ -589,6 +611,10 @@ abstract final class JamesMessages {
     ],
   );
 
+  /// The roll-call when the player found just the one cypher.
+  static const unpackedMonarchsOne =
+      "Just the one monarch so far. Loyal, I'll give you that.";
+
   static String unpackedBusiestMonth(String month) =>
       "$month, eh? Something in the air. Or the post.";
 
@@ -600,6 +626,9 @@ abstract final class JamesMessages {
       day == 'Saturday' || day == 'Sunday'
           ? "${day}s! The postboxes don't get a day off, and neither do you."
           : "${day}s, eh? Taking the long way round to work, I'll bet.";
+
+  /// The weekday card when two or more days tie for the most points.
+  static const unpackedWeekdayTie = "A dead heat! No favourites for you, then.";
 
   static String unpackedTopScorer({required bool everyone}) => everyone
       ? "Top of the whole lot! Somebody fetch the bunting."
@@ -614,6 +643,11 @@ abstract final class JamesMessages {
         _ =>
           "Not on the podium this year. Plenty of postboxes out there, though... chop chop!",
       };
+
+  /// The award card for its namesake, when he takes gold against the
+  /// whole game.
+  static const unpackedAwardNamesake =
+      "Gold, on the award with your name on it! And nobody can say it was fixed.";
 
   /// The favourite-postbox card, by how many days the box was claimed.
   static String unpackedFavourite(int days) =>

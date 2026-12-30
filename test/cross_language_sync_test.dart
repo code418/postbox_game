@@ -40,7 +40,10 @@ import 'package:postbox_game/app_preferences.dart';
 import 'package:postbox_game/deep_links.dart';
 import 'package:postbox_game/monarch_info.dart';
 import 'package:postbox_game/remote_config_service.dart';
+import 'package:postbox_game/services/notification_taps.dart';
+import 'package:postbox_game/services/google_id_token_channel.dart';
 import 'package:postbox_game/services/home_widget_service.dart';
+import 'package:postbox_game/services/install_referrer.dart';
 import 'package:postbox_game/unpacked/unpacked_stats.dart';
 
 /// Extracts the string literals from the first `[ ... ]` array literal that
@@ -222,6 +225,37 @@ void main() {
               'MonarchInfo.all (lib/monarch_info.dart). '
               'only-in-importer=${importerSet.difference(clientSet)} '
               'only-in-client=${clientSet.difference(importerSet)}');
+    });
+  });
+
+  group('review dashboard cypher plates stay in sync', () {
+    // admin_dashboard/src/monarchs.ts copies the cypher list for the review
+    // dashboard's picker. Its order binds the number keys 1-9, so it can hold
+    // at most nine cyphers (plain is 0).
+    test('CYPHERS keys == KNOWN_MONARCHS, and fit on keys 1-9', () {
+      final source =
+          File('admin_dashboard/src/monarchs.ts').readAsStringSync();
+      final start = source.indexOf('export const CYPHERS');
+      expect(start, isNonNegative, reason: 'CYPHERS not found in monarchs.ts');
+      final end = source.indexOf('];', start);
+      final keys = RegExp(r'key:\s*"([^"]+)"')
+          .allMatches(source.substring(start, end))
+          .map((m) => m.group(1)!)
+          .toList();
+      final serverSet = _extractArrayLiterals(getPointsTs, 'KNOWN_MONARCHS');
+
+      expect(keys.length, greaterThan(5),
+          reason: 'parsed too few dashboard cyphers — extraction likely broke');
+      expect(keys.toSet().length, keys.length,
+          reason: 'admin_dashboard/src/monarchs.ts lists a cypher twice');
+      expect(keys.toSet(), equals(serverSet),
+          reason: 'admin_dashboard/src/monarchs.ts CYPHERS differs from '
+              'KNOWN_MONARCHS (functions/src/_getPoints.ts). '
+              'only-in-dashboard=${keys.toSet().difference(serverSet)} '
+              'only-in-server=${serverSet.difference(keys.toSet())}');
+      expect(keys.length, lessThanOrEqualTo(9),
+          reason: 'the dashboard binds cyphers to number keys 1-9; a tenth '
+              'needs another way to pick it');
     });
   });
 
@@ -456,6 +490,81 @@ void main() {
             reason: '$path should identify itself as source=$expectedSource '
                 'so the entry points stay distinguishable in analytics');
       });
+    });
+  });
+
+  group('install referrer stays in sync (Dart↔Kotlin↔web)', () {
+    final kt = File('android/app/src/main/kotlin/com/code418/postbox_game/'
+            'InstallReferrerChannel.kt')
+        .readAsStringSync();
+
+    test('channel, method and final error code match', () {
+      expect(kt, contains('const val CHANNEL = "${InstallReferrer.name}"'));
+      expect(kt, contains('const val METHOD = "${InstallReferrer.method}"'));
+      expect(kt, contains('-> "${InstallReferrer.unsupported}"'));
+    });
+
+    test('the invite page writes the key the app reads', () {
+      expect(File('web/invite.html').readAsStringSync(),
+          contains('&$kReferrerInviteKey='));
+    });
+  });
+
+  group('Google ID token channel stays in sync (Dart↔Kotlin)', () {
+    // The watch signs in through this channel. A name that drifts on either
+    // side fails only on the wrist (MissingPluginException), and a renamed
+    // error code turns a cancel into "Sign-in failed".
+    final kt = File('android/app/src/main/kotlin/com/code418/postbox_game/'
+            'GoogleIdTokenChannel.kt')
+        .readAsStringSync();
+    String ktConst(String name) =>
+        RegExp('const val $name = "([^"]+)"').firstMatch(kt)?.group(1) ??
+        '<$name not found>';
+
+    test('channel and method names match', () {
+      expect(ktConst('CHANNEL'), GoogleIdTokenChannel.name);
+      expect(ktConst('METHOD'), GoogleIdTokenChannel.method);
+      expect(ktConst('SIGN_OUT'), GoogleIdTokenChannel.signOutMethod);
+    });
+
+    test('Kotlin sends exactly the error codes Dart handles', () {
+      final body = RegExp(r'fun errorCode\([^)]*\)[^{]*\{([^}]*)\}')
+              .firstMatch(kt)
+              ?.group(1) ??
+          '';
+      final codes = RegExp(r'->\s*"([^"]+)"')
+          .allMatches(body)
+          .map((m) => m.group(1)!)
+          .toSet();
+      expect(codes, {
+        GoogleIdTokenChannel.canceled,
+        GoogleIdTokenChannel.interrupted,
+        GoogleIdTokenChannel.providerConfiguration,
+        'unknown',
+      });
+    });
+  });
+
+  group('notification targets stay in sync', () {
+    // A name only one side knows makes a tap open the wrong screen silently.
+    test('NotificationTarget (Dart) == PUSH_TARGETS (TS)', () {
+      final ts = File('functions/src/_notifications.ts').readAsStringSync();
+      final body = RegExp(r'PUSH_TARGETS = \[([^\]]*)\]').firstMatch(ts);
+      expect(body, isNotNull, reason: 'PUSH_TARGETS not found');
+      final names = RegExp('"([^"]+)"')
+          .allMatches(body!.group(1)!)
+          .map((m) => m.group(1)!)
+          .toSet();
+      expect(names, NotificationTarget.values.map((t) => t.name).toSet());
+    });
+
+    test('every target but the recap is one of Home\'s tabs', () {
+      final home = File('lib/home.dart').readAsStringSync();
+      final tabs = RegExp(r'_tabNames = \[([^\]]*)\]').firstMatch(home)!;
+      for (final t in NotificationTarget.values) {
+        if (t == NotificationTarget.unpacked) continue;
+        expect(tabs.group(1), contains("'${t.name}'"));
+      }
     });
   });
 
@@ -823,14 +932,16 @@ void main() {
     // (written onto each summary doc) and as the app's fallback when a summary
     // lacks the fields. The Remote Config keys are read by the app AND, for
     // the launch push, by functions/src/buildUnpacked.ts from the client
-    // template: a key renamed on one side would leave the push off forever.
+    // template (the key names live in functions/src/_config.ts, so the review
+    // dashboard can read them without loading the schedulers): a key renamed
+    // on one side would leave the push off forever.
     late String unpackedTs;
-    late String buildTs;
+    late String configTs;
     late Map<String, dynamic> templateParams;
 
     setUpAll(() {
       unpackedTs = File('functions/src/_unpacked.ts').readAsStringSync();
-      buildTs = File('functions/src/buildUnpacked.ts').readAsStringSync();
+      configTs = File('functions/src/_config.ts').readAsStringSync();
       templateParams = (jsonDecode(
               File('remoteconfig.template.json').readAsStringSync())
           as Map<String, dynamic>)['parameters'] as Map<String, dynamic>;
@@ -856,9 +967,9 @@ void main() {
     test('the launch push reads the same keys the app and template use', () {
       String tsKey(String name) {
         final v = RegExp('export const $name = "([^"]+)"')
-            .firstMatch(buildTs)
+            .firstMatch(configTs)
             ?.group(1);
-        expect(v, isNotNull, reason: '$name not found in buildUnpacked.ts');
+        expect(v, isNotNull, reason: '$name not found in _config.ts');
         return v!;
       }
 

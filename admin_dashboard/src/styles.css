@@ -168,6 +168,9 @@ select { width: auto; }
 /* ── lists ────────────────────────────────────────────────────────────── */
 
 .list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 12px 6px; }
+.search-box { flex: 1 1 100%; min-width: 0; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); font: inherit; }
+.copy-button { margin-left: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--muted); font: 600 11px/18px var(--font); vertical-align: middle; }
+.copy-button:hover { color: var(--ink); border-color: var(--line-strong); }
 .list-count { padding: 0 12px 8px; margin: 0; border-bottom: 1px solid var(--line); }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
 .seg button { border: 0; border-radius: 0; padding: 5px 10px; font-weight: 600; }
@@ -178,6 +181,37 @@ select { width: auto; }
 .row { display: flex; align-items: center; gap: 4px; padding-left: 10px; border-bottom: 1px solid var(--line); }
 .row.is-selected { background: var(--gold-wash); box-shadow: inset 4px 0 0 var(--gold); }
 .row.in-batch .row-title { text-decoration: line-through; text-decoration-color: var(--red); }
+.row.in-cluster { padding-left: 18px; box-shadow: inset 3px 0 0 var(--line-strong); }
+.row.in-cluster.is-selected { box-shadow: inset 4px 0 0 var(--gold); }
+.aerial-attribution { position: absolute; right: 0; bottom: 18px; z-index: 1000; max-width: 70%; padding: 1px 6px; background: rgb(255 255 255 / 0.8); font-size: 11px; line-height: 1.4; color: #333; pointer-events: none; }
+.panes.panes-two { grid-template-columns: 300px minmax(0, 1fr); }
+.player-profile { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.player-side { display: grid; gap: 12px; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.open-player { margin-left: 8px; font-size: 12px; }
+@media (max-width: 1180px) { .player-profile { grid-template-columns: 1fr; } }
+.map.map-small { height: 260px; }
+.list-tools .is-on { background: var(--ink); color: #fff; }
+.week-bars { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.week-bars li { display: grid; grid-template-columns: 88px 1fr 32px; align-items: center; gap: 8px; font-size: 12px; }
+.week-bar { display: block; height: 10px; min-width: 2px; border-radius: 2px; background: var(--red); }
+.what-if input[type="range"] { width: 100%; }
+.sev-high { background: var(--red); }
+.sev-med { background: var(--gold); }
+.sev-low, .sev-unknown { background: var(--line-strong); }
+tr.warn td { color: var(--red); font-weight: 600; }
+.view-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 16px; }
+.status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.status-card h2 { margin-bottom: 8px; }
+.status-next { padding: 8px 10px; border-left: 3px solid var(--gold); background: var(--gold-wash); }
+.points-table { border-collapse: collapse; }
+.points-table th { text-align: left; font-weight: 400; padding: 1px 12px 1px 0; }
+/* Badges on white panels (the top bar's are white on navy). */
+.panel .badge { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 12px; font-weight: 600; }
+.panel .badge-red { background: var(--red); border-color: var(--red); color: #fff; }
+.panel .badge-green { background: #e3f1e8; border-color: #b5d8c2; color: var(--green); }
+.cluster-head { padding: 6px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--gold-ink); background: var(--gold-wash); border-bottom: 1px solid var(--line); }
+.dup-check { display: block; margin: 10px 0 4px; line-height: 1.4; }
 .row-main {
   display: flex;
   gap: 10px;
