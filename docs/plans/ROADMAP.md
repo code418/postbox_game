@@ -811,8 +811,8 @@ callables, so until this is wired the iOS build cannot successfully call `startS
 ## v1.7 — Engagement & avatars  (Next — Queued)
 
 > **Status (2026-12-18)**: the next release; nothing in it has started on
-> `master`. **#113** (Postie avatars, below) is still open and unmerged, last
-> touched 4 Nov, and due a rebase. The annual recap **#197** merged on 11 Nov
+> `master`. **#113** (Postie avatars, below) was rebased and reviewed on
+> 30 Dec and is still unmerged. The annual recap **#197** merged on 11 Nov
 > and shipped in app 1.6.1, so the weekly/monthly recap can build on it (see the
 > recap item). The marketing plan's order for the rest is weekly
 > recap → Postbox of the Day → friend challenges. Share cards
@@ -833,11 +833,12 @@ right pairing.
 - Settings → **Your postie** lets players build a Postman James-style avatar from swappable parts (skin, head, hair, eyes, nose, facial hair, hat, glasses, background).
 - Saved config persists to `users/{uid}.avatar` and renders on friends list, both leaderboard tabs, user profile header, settings header. Falls back to initials when no avatar is set.
 - Cloud Functions (`startScoring`, `updateDisplayName`, `newDayScoreboard`) embed the avatar map into leaderboard entries so the global tab renders avatars without an N+1 user-doc read.
-- Firestore rules extended to permit a user to write only their own `avatar` map (size-capped at 20 keys).
+- Firestore rules let a user write only their own `avatar` map, with known slot keys and short part ids.
+- Each part is its own SVG in `assets/avatar/`, an AI-made template to be redrawn by hand (see the README there).
 
 Pre-merge:
 
-1. Rebase #113 onto `master` (it has been sitting through v1.3 to v1.6 — expect conflicts in `leaderboard_screen.dart`, `friends_screen.dart`, `user_profile_page.dart`, `_leaderboardUtils.ts`, `startScoring.ts`).
+1. (Done 30 Dec 2026) Rebase #113 onto `master` and fix the review findings.
 2. Run the manual checklist: Settings → Your postie → cycle parts → Save → confirm avatar shows in Friends list, both Leaderboard tabs, Profile header. Re-open creator → confirm saved state loads. Claim a postbox → confirm new leaderboard entry carries the avatar.
 3. `firebase deploy --only firestore:rules,functions`.
 4. Merge.

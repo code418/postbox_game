@@ -26,6 +26,16 @@ Both screens are implemented and accessible from the `NavigationBar` in `Home`.
 
 Display names are stored by the `onUserCreated` Cloud Function in `users/{uid}.displayName` and resolved client-side in the friends list via `FutureBuilder` (with a name cache). This is fully implemented.
 
+## Avatars
+
+Players build a cartoon avatar in Settings → "Your postie" (`lib/avatar/avatar_creator_screen.dart`). It shows on friends rows, both leaderboard lists, the profile and Settings; without one, `PostieAvatar` shows initials.
+
+- **The art is meant to be redrawn by hand.** Each part is one SVG at `assets/avatar/<slot>/<id>.svg` on a shared 200x200 canvas. The current files are AI-made templates: never regenerate or overwrite them from code, since a person may have replaced them. `assets/avatar/README.md` is the artist's guide, and `test/avatar/avatar_art_test.dart` fails with a reason when a file can't be used.
+- **Recolouring**: files use placeholder colours (`#00FF00` skin, `#00CC00` skin shade, `#FF00FF` hair), which `AvatarColorMapper` swaps for the player's choices. `AvatarArt` composes the layers into one cached picture.
+- **Saved by part id**, `users/{uid}.avatar = {hat: "postman", ...}`; `lib/avatar/avatar_parts.dart` is the catalogue. Never rename or reuse an id. An unknown id falls back to the slot's first option.
+- **Untrusted input**: clients write `avatar` directly, and the functions copy it into the shared leaderboard documents. So `validAvatar` in `firestore.rules` bounds keys and sizes, `sanitiseAvatar` (`_leaderboardUtils.ts`) filters it before every leaderboard write, and `AvatarConfig.tryFromMap` never throws. A new writer of leaderboard entries must carry `sanitiseAvatar(user.avatar)` or it strips avatars. Slot keys are pinned across all three by `cross_language_sync_test.dart`.
+- Global boards pick up a new avatar at the player's next claim, by design; the save message says so. County boards carry none.
+
 ## Fuzzy compass
 
 The app shows a **fuzzy compass** that gives the user an **indication** of where **claimed** and **unclaimed** postboxes are nearby (e.g. rough direction or "something in that direction"), **without** giving precise directions or exact locations. Goal: encourage exploration rather than turn-by-turn navigation. Implementation: `lib/fuzzy_compass.dart` — `to8Sectors(counts)` merges 16-wind into 8-wind sectors, `vagueLabel(count)` returns None/One/A few/Several. `_FuzzyCompassPainter` draws claimed sectors grey and unclaimed sectors red, with a North marker. `claimedCompassCounts` and `unclaimedCompassCounts` are returned by the `nearbyPostboxes` Cloud Function. Avoid showing exact bearings or distances that would allow pinpointing.
@@ -181,7 +191,7 @@ Web build succeeds (`flutter build web`). Android debug build fails with Java he
 
 ### Potential security concerns
 
-- **Firestore rules**: (Done) `firestore.rules` restricts all writes — postboxes/claims/leaderboards/reports are server-only; `users/{uid}` client writes restricted to `friends` array, `notificationPrefs` map, and `mapColor` string only. `fcmTokens/{uid}` is server-write only (client read by owner only). `reports/{id}` readable by the reporter or an `admin`-claim user only.
+- **Firestore rules**: (Done) `firestore.rules` restricts all writes — postboxes/claims/leaderboards/reports are server-only; `users/{uid}` client writes restricted to `friends` array, `notificationPrefs` map, `mapColor` string and `avatar` map only. `fcmTokens/{uid}` is server-write only (client read by owner only). `reports/{id}` readable by the reporter or an `admin`-claim user only.
 - **Storage rules**: (Done) `storage.rules` — `report_photos/{uid}/{file}` writable only by that user (≤10 MB, images only), readable by the owner or an admin; `osm_changesets/{file}` admin-read-only, server-write only; everything else closed.
 - **Cloud Functions**: (Done) All callables enforce `request.auth?.uid` — EXCEPT `nearbyPostboxes`, which deliberately allows unauthenticated discovery scans (App Check still enforced; signed-out responses carry no per-user claim state and no `scanId`) — and `reviewReport` additionally requires the `admin` custom claim. All validate inputs (lat/lng ranges, meters bounds, name/note length, profanity, cypher whitelist, photo path/count).
 - **Secrets**: No API keys or service account JSON paths in the repo; use env/config and secure storage for release builds.
