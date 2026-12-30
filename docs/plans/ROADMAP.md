@@ -859,6 +859,8 @@ Nothing in `lib/` handles a tapped notification, so every push opens the default
 
 ### Invite codes that survive install  (new)
 
+> Built. Only a real install from the Play Store can prove it: check on an internal testing track.
+
 The invite page already puts the code in the Play Store link's `referrer`; the Android app never reads it. Read it once on first launch, so a new player gets the "Add as a friend?" prompt without tapping the link again. Feed it into the existing `PendingInviteStore`. iPhone has no equivalent: there the player taps the link again or types the code.
 
 ### Postbox links  (#249)

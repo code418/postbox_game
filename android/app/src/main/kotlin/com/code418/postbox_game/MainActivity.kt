@@ -7,5 +7,6 @@ class MainActivity: FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(GoogleIdTokenChannel())
+        flutterEngine.plugins.add(InstallReferrerChannel())
     }
 }
