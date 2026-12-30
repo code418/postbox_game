@@ -160,7 +160,7 @@ dependencies {
     // Every flavour already ships this through google_sign_in_android (via
     // credentials-play-services-auth), so it only adds it to the compile
     // classpath. Keep it at the version Gradle resolves for that plugin.
-    implementation 'com.google.android.gms:play-services-auth:21.6.0'
+    implementation 'com.google.android.gms:play-services-auth:22.0.0'
     // Reads the invite code out of the Play Store link a new player installed
     // from (InstallReferrerChannel.kt).
     implementation 'com.android.installreferrer:installreferrer:2.2'
