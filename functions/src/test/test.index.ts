@@ -62,6 +62,12 @@ import {
 import { getWeekStart, getMonthStart, getPeriodKey, mergePeriodEntries, mergeLifetimeEntries, updateUserLeaderboards, countySlug } from "../_leaderboardUtils";
 import { setPrecision, getLatLng, MAX_GEOHASH_PRECISION } from "../_lookupPostboxes";
 import { applyUserClaims } from "../_nearbyUtils";
+import {
+  daysBefore,
+  sendFirstWeekNudges,
+  firstWeekNudgeCopy,
+  NUDGE_DAYS,
+} from "../firstWeekNudge";
 import { computeNewStreak, streakFromClaimDays } from "../_streakUtils";
 import { checkNeighbourSpeeds } from "../_travelSpeed";
 import { buildClaimData, travelSpeedEnforcementEnabled, TRAVEL_SPEED_ENFORCEMENT_ENABLED } from "../_claimCore";
@@ -5669,6 +5675,80 @@ describe("findStreakReminderRecipients (unit, mock Firestore)", () => {
     const uids = recipients.map((r) => r.uid).sort();
     assert.deepStrictEqual(uids, ["u1", "u3"]);
     assert.strictEqual(recipients.find((r) => r.uid === "u1")!.streak, 3);
+  });
+});
+
+describe("firstWeekNudge", () => {
+  type Row = Record<string, unknown>;
+
+  /** users and claims with ==, < and limit: all the nudge queries use. */
+  function makeDb(users: Record<string, Row>, claims: Row[]) {
+    const query = (rows: Array<{ id: string; row: Row }>) => ({
+      where: (f: string, op: string, v: string) =>
+        query(rows.filter(({ row }) => op === "==" ? row[f] === v : (row[f] as string) < v)),
+      limit: (n: number) => query(rows.slice(0, n)),
+      get: async () => ({
+        empty: rows.length === 0,
+        docs: rows.map(({ id, row }) => ({ id, data: () => row })),
+      }),
+    });
+    return {
+      collection: (name: string) => name === "users"
+        ? query(Object.entries(users).map(([id, row]) => ({ id, row })))
+        : query(claims.map((row, i) => ({ id: `c${i}`, row }))),
+    } as unknown as import("firebase-admin").firestore.Firestore;
+  }
+
+  const TODAY = "2027-01-10";
+  const db = makeDb(
+    {
+      day1: { lastClaimDate: "2027-01-09" }, // the streak reminder's
+      day2: { lastClaimDate: "2027-01-08" },
+      day3: { lastClaimDate: "2027-01-07" },
+      day5: { lastClaimDate: "2027-01-05" },
+      optedOut: { lastClaimDate: "2027-01-08", notificationPrefs: { firstWeek: false } },
+      regular: { lastClaimDate: "2027-01-08" },
+    },
+    [
+      { userid: "day1", dailyDate: "2027-01-09" },
+      { userid: "day2", dailyDate: "2027-01-08" },
+      { userid: "day2", dailyDate: "2027-01-08" }, // two boxes, same day
+      { userid: "day3", dailyDate: "2027-01-07" },
+      { userid: "day5", dailyDate: "2027-01-05" },
+      { userid: "optedOut", dailyDate: "2027-01-08" },
+      { userid: "regular", dailyDate: "2026-11-02" },
+      { userid: "regular", dailyDate: "2027-01-08" },
+    ]
+  );
+
+  it("counts days back across a month end", () => {
+    assert.strictEqual(daysBefore("2027-03-02", 5), "2027-02-25");
+  });
+
+  it("nudges only players whose one claiming day was 2 or 5 days ago", async () => {
+    const sent: Array<[string, string]> = [];
+    const n = await sendFirstWeekNudges(TODAY, db, async (uid, title, _body, target) => {
+      assert.strictEqual(target, "claim");
+      sent.push([uid, title]);
+    });
+    assert.strictEqual(n, 2);
+    assert.deepStrictEqual(sent, [
+      ["day2", firstWeekNudgeCopy(2).title],
+      ["day5", firstWeekNudgeCopy(5).title],
+    ]);
+  });
+
+  it("carries on when one push fails", async () => {
+    const sent: string[] = [];
+    await sendFirstWeekNudges(TODAY, db, async (uid) => {
+      if (uid === "day2") throw new Error("push failed");
+      sent.push(uid);
+    });
+    assert.deepStrictEqual(sent, ["day5"]);
+  });
+
+  it("never falls on the streak reminder's day", () => {
+    assert.ok(!(NUDGE_DAYS as readonly number[]).includes(1));
   });
 });
 

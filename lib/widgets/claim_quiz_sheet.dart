@@ -1080,6 +1080,12 @@ class _ClaimQuizSheetState extends State<ClaimQuizSheet>
       }
       final shown = await NotificationPrePrompt.maybeShow(context);
       if (!mounted) return;
+      if (first && _stage == _QuizStage.claimed) {
+        // After the dialog, which would cover it. The quiz cypher is only
+        // the claimed box's own when one box was taken.
+        _james?.show(JamesMessages.firstClaimNext(
+            claimedCount == 1 ? _quizCipher : null));
+      }
       unawaited(ReviewPromptService.maybeRequest(
         rareClaim: rare,
         streak: streak,
