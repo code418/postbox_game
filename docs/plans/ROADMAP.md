@@ -885,6 +885,8 @@ The invite page already puts the code in the Play Store link's `referrer`, but t
 
 ### Postbox links  (#249)
 
+> Brought up to date with master on 30 Dec. Still a draft until it has been tested on devices.
+
 A public page per postbox, links into the claim flow, and an opt-in QR code on share cards. It gives people without the app something worth opening. Constraints and deploy order are under [Open drafts](#open-drafts-and-exploration-no-release-commitment). Test end to end on a real Android phone and iPhone first.
 
 ### Clear message for an existing email  (#285, merged; from v1.6)
